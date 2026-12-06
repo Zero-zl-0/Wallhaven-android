@@ -6,6 +6,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import com.wallhaven.browser.util.AppLog
+import com.wallhaven.browser.util.PreferIpv4Dns
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -23,6 +24,7 @@ object WallhavenApi {
     private const val USER_AGENT = "WallhavenBrowser/1.0 (Android; personal use)"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
+        .dns(PreferIpv4Dns)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)

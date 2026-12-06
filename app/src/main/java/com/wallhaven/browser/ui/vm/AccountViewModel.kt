@@ -154,17 +154,18 @@ class AccountViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 把本地收藏里「账号中还没有」的图，逐张加入云端收藏。 */
+    /** 把本地收藏里「账号中还没有」的图，逐张加入云端收藏（pixiv 的收藏不在 wallhaven 账号里）。 */
     fun syncToCloud(localFavorites: List<Wallpaper>) {
         if (!loggedIn) {
             syncResult = "请先登录 wallhaven 账号"
             return
         }
         if (syncing) return
+        val wallhavenOnly = localFavorites.filterNot { it.isPixiv }
         val cloudIds = cloudFavorites.mapTo(HashSet()) { it.id }
-        val todo = localFavorites.filterNot { cloudIds.contains(it.id) }
-        if (localFavorites.isEmpty()) {
-            syncResult = "本地还没有收藏"
+        val todo = wallhavenOnly.filterNot { cloudIds.contains(it.id) }
+        if (wallhavenOnly.isEmpty()) {
+            syncResult = if (localFavorites.isEmpty()) "本地还没有收藏" else "账号同步只支持 wallhaven 收藏"
             return
         }
         if (todo.isEmpty()) {

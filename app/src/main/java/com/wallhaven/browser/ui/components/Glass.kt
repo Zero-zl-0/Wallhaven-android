@@ -30,8 +30,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,14 +51,18 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.ui.theme.Pal
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -348,6 +357,111 @@ fun GlassTabBar(
 @Composable
 fun tabBarContentPadding(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
+
+/**
+ * 图片源切换（wallhaven / pixiv）。
+ * 榜单页和搜索页共用，选中的源会记在本机，下次打开还在这个分区。
+ */
+@Composable
+fun SourceSwitch(
+    source: String,
+    onSourceChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PillChip(
+            text = "Wallhaven",
+            selected = source == SOURCE_WALLHAVEN,
+            onClick = { onSourceChange(SOURCE_WALLHAVEN) },
+        )
+        PillChip(
+            text = "Pixiv",
+            selected = source == SOURCE_PIXIV,
+            onClick = { onSourceChange(SOURCE_PIXIV) },
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = if (source == SOURCE_PIXIV) "pixiv.net" else "wallhaven.cc",
+            fontSize = 11.sp,
+            color = Pal.LabelTertiary,
+        )
+    }
+}
+
+/** iOS 风格的圆角搜索框，wallhaven 与 pixiv 的搜索页共用。 */
+@Composable
+fun SearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "搜索标签或关键词",
+) {
+    Row(
+        modifier = modifier
+            .height(46.dp)
+            .clip(CircleShape)
+            .background(Pal.Field)
+            .border(0.8.dp, Pal.Hairline, CircleShape)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Search,
+            contentDescription = null,
+            tint = Pal.LabelTertiary,
+            modifier = Modifier.size(17.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Pal.Label),
+            cursorBrush = SolidColor(Pal.Accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            modifier = Modifier.weight(1f),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            fontSize = 15.sp,
+                            color = Pal.LabelTertiary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        if (value.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Pal.ChipBackground)
+                    .clickable { onValueChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "清空",
+                    tint = Pal.LabelSecondary,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun LargeTitleHeader(

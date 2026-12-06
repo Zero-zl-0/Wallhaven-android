@@ -67,6 +67,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.ui.components.EmptyState
 import com.wallhaven.browser.ui.components.GlassIconButton
 import com.wallhaven.browser.ui.components.IosButton
@@ -87,9 +89,13 @@ private data class DownloadedItem(
     val dateAdded: Long,
     val width: Int,
     val height: Int,
+    val source: String = SOURCE_WALLHAVEN,
 ) {
     val aspect: Float
         get() = if (width > 0 && height > 0) width.toFloat() / height.toFloat() else 0.75f
+
+    val sourceLabel: String
+        get() = if (source == SOURCE_PIXIV) "Pixiv" else "Wallhaven"
 }
 
 private fun readPermission(): String =
@@ -121,7 +127,7 @@ private fun openAppSettings(context: Context) {
 }
 
 /**
- * 已下载壁纸：直接查相册里 Pictures/Wallhaven 目录，支持删除。
+ * 已下载图片：直接查相册里 Pictures/Wallhaven 与 Pictures/Pixiv 两个目录，支持删除。
  */
 @Composable
 fun DownloadsScreen(
@@ -185,12 +191,12 @@ fun DownloadsScreen(
             title = "已下载",
             subtitle = if (granted) {
                 if (items.isEmpty()) {
-                    "相册 / Pictures / Wallhaven"
+                    "相册 / Pictures / Wallhaven · Pixiv"
                 } else {
                     "共 ${items.size} 张 · ${formatFileSize(totalSize)}"
                 }
             } else {
-                "需要相册权限才能列出已下载的壁纸"
+                "需要相册权限才能列出已下载的图片"
             },
             onBack = onBack,
             actions = {
@@ -240,7 +246,7 @@ fun DownloadsScreen(
             }
 
             items.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                EmptyState("还没有下载过壁纸\n在壁纸详情页点「下载壁纸」就会出现在这里")
+                EmptyState("还没有下载过图片\n在详情页点「下载」就会出现在这里")
             }
 
             else -> LazyVerticalStaggeredGrid(
@@ -352,7 +358,7 @@ private fun DownloadedCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = formatFileSize(item.size),
+                text = "${item.sourceLabel} · ${formatFileSize(item.size)}",
                 fontSize = 9.sp,
                 color = Color(0xB3FFFFFF),
             )
@@ -432,11 +438,12 @@ private fun loadDownloads(context: Context): List<DownloadedItem> {
     val selection: String
     val args: Array<String>
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        selection = "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?"
-        args = arrayOf("%Pictures/Wallhaven%")
+        selection = "(${MediaStore.Images.Media.RELATIVE_PATH} LIKE ? OR " +
+            "${MediaStore.Images.Media.RELATIVE_PATH} LIKE ?)"
+        args = arrayOf("%Pictures/Wallhaven%", "%Pictures/Pixiv%")
     } else {
-        selection = "${MediaStore.Images.Media.DATA} LIKE ?"
-        args = arrayOf("%/Pictures/Wallhaven/%")
+        selection = "(${MediaStore.Images.Media.DATA} LIKE ? OR ${MediaStore.Images.Media.DATA} LIKE ?)"
+        args = arrayOf("%/Pictures/Wallhaven/%", "%/Pictures/Pixiv/%")
     }
 
     val result = mutableListOf<DownloadedItem>()
@@ -455,13 +462,15 @@ private fun loadDownloads(context: Context): List<DownloadedItem> {
             val widthIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.WIDTH)
             val heightIndex = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.HEIGHT)
             while (cursor.moveToNext()) {
+                val name = cursor.getString(nameIndex) ?: "未命名"
                 result += DownloadedItem(
                     uri = ContentUris.withAppendedId(collection, cursor.getLong(idIndex)),
-                    name = cursor.getString(nameIndex) ?: "未命名",
+                    name = name,
                     size = cursor.getLong(sizeIndex),
                     dateAdded = cursor.getLong(dateIndex),
                     width = cursor.getInt(widthIndex),
                     height = cursor.getInt(heightIndex),
+                    source = if (name.startsWith("pixiv-")) SOURCE_PIXIV else SOURCE_WALLHAVEN,
                 )
             }
         }

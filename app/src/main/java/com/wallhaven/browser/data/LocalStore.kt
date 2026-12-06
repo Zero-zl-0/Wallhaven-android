@@ -37,8 +37,8 @@ class LocalStore(context: Context) {
         save(KEY_HISTORY, list.take(MAX_HISTORY))
     }
 
-    fun findLocally(id: String): Wallpaper? =
-        favorites().firstOrNull { it.id == id } ?: history().firstOrNull { it.id == id }
+    fun findLocally(id: String, source: String = SOURCE_WALLHAVEN): Wallpaper? =
+        (favorites() + history()).firstOrNull { it.id == id && it.source == source }
 
     fun clearHistory() = prefs.edit().remove(KEY_HISTORY).apply()
 
@@ -49,21 +49,41 @@ class LocalStore(context: Context) {
         save(KEY_FAVORITES, list.map { if (it.id == wallpaper.id) wallpaper else it })
     }
 
-    fun searchHistory(): List<String> {
-        val raw = prefs.getString(KEY_SEARCH_HISTORY, null)
+    fun searchHistory(): List<String> = readSearchHistory(KEY_SEARCH_HISTORY)
+
+    fun addSearchHistory(query: String) = writeSearchHistory(KEY_SEARCH_HISTORY, query)
+
+    fun clearSearchHistory() = prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
+
+    /** pixiv 的搜索历史和 wallhaven 分开记，避免两边关键词混在一起。 */
+    fun pixivSearchHistory(): List<String> = readSearchHistory(KEY_PIXIV_SEARCH_HISTORY)
+
+    fun addPixivSearchHistory(query: String) = writeSearchHistory(KEY_PIXIV_SEARCH_HISTORY, query)
+
+    fun clearPixivSearchHistory() = prefs.edit().remove(KEY_PIXIV_SEARCH_HISTORY).apply()
+
+    private fun readSearchHistory(key: String): List<String> {
+        val raw = prefs.getString(key, null)
         if (raw.isNullOrBlank()) return emptyList()
         return raw.split('\n').filter { it.isNotBlank() }
     }
 
-    fun addSearchHistory(query: String) {
+    private fun writeSearchHistory(key: String, query: String) {
         val trimmed = query.trim()
         if (trimmed.isBlank()) return
-        val next = (listOf(trimmed) + searchHistory().filterNot { it.equals(trimmed, ignoreCase = true) })
+        val next = (listOf(trimmed) + readSearchHistory(key).filterNot { it.equals(trimmed, ignoreCase = true) })
             .take(MAX_SEARCH_HISTORY)
-        prefs.edit().putString(KEY_SEARCH_HISTORY, next.joinToString("\n")).apply()
+        prefs.edit().putString(key, next.joinToString("\n")).apply()
     }
 
-    fun clearSearchHistory() = prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
+    /** 最近使用的图片源：下次打开 App 直接回到这个分区。 */
+    var imageSource: String
+        get() = prefs.getString(KEY_IMAGE_SOURCE, SOURCE_WALLHAVEN)
+            ?.takeIf { it == SOURCE_WALLHAVEN || it == SOURCE_PIXIV }
+            ?: SOURCE_WALLHAVEN
+        set(value) {
+            prefs.edit().putString(KEY_IMAGE_SOURCE, value).apply()
+        }
 
     /** 首页是否优先展示适配本机比例的壁纸（默认开）。 */
     var matchDeviceRatio: Boolean
@@ -102,6 +122,8 @@ class LocalStore(context: Context) {
         const val KEY_CARD_FULL = "card_preview_full"
         const val KEY_HIDE_RESTRICTED = "favorites_hide_restricted"
         const val KEY_SEARCH_HISTORY = "search_history"
+        const val KEY_PIXIV_SEARCH_HISTORY = "pixiv_search_history"
+        const val KEY_IMAGE_SOURCE = "image_source"
         const val MAX_HISTORY = 200
         const val MAX_SEARCH_HISTORY = 12
     }

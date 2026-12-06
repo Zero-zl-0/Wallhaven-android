@@ -6,6 +6,7 @@ import android.Manifest
 import android.app.Application
 import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -43,6 +44,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -61,6 +64,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -86,6 +90,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.GlassIconButton
 import com.wallhaven.browser.ui.components.GlassSurface
@@ -109,31 +114,35 @@ import com.wallhaven.browser.util.toCompact
 
 @Composable
 fun DetailScreen(
-    wallpaperId: String,
+    source: String,
+    itemId: String,
     library: LibraryViewModel,
     apiKey: String,
     onBack: () -> Unit,
-    onOpenTag: (String) -> Unit,
+    onOpenTag: (String, String) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSimilar: (String) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
+    val itemKey = "$source:$itemId"
     val vm: DetailViewModel = viewModel(
-        key = "detail-$wallpaperId",
-        factory = DetailViewModel.factory(app, wallpaperId),
+        key = "detail-$itemKey",
+        factory = DetailViewModel.factory(app, source, itemId),
     )
     val item = vm.item
 
     var menuOpen by remember { mutableStateOf(false) }
-    var showOriginal by remember(wallpaperId) { mutableStateOf(false) }
-    var scale by remember(wallpaperId) { mutableFloatStateOf(1f) }
-    var offset by remember(wallpaperId) { mutableStateOf(Offset.Zero) }
-    var pendingDownload by remember { mutableStateOf<Wallpaper?>(null) }
-    var downloadState by remember(wallpaperId) { mutableStateOf(DownloadUi.IDLE) }
-    var downloadProgress by remember(wallpaperId) { mutableFloatStateOf(0f) }
-    var activeDownloadId by remember(wallpaperId) { mutableStateOf<Long?>(null) }
-    var panelVisible by remember(wallpaperId) { mutableStateOf(true) }
+    var showOriginal by remember(itemKey) { mutableStateOf(false) }
+    var scale by remember(itemKey) { mutableFloatStateOf(1f) }
+    var offset by remember(itemKey) { mutableStateOf(Offset.Zero) }
+    var pageIndex by remember(itemKey) { mutableIntStateOf(0) }
+    var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
+    var downloadState by remember(itemKey) { mutableStateOf(DownloadUi.IDLE) }
+    var downloadProgress by remember(itemKey) { mutableFloatStateOf(0f) }
+    var activeDownloadId by remember(itemKey) { mutableStateOf<Long?>(null) }
+    var activeDownloadKey by remember(itemKey) { mutableStateOf<String?>(null) }
+    var panelVisible by remember(itemKey) { mutableStateOf(true) }
     val haptics = rememberHaptics()
     val scrimAlpha by animateFloatAsState(
         targetValue = if (panelVisible) 1f else 0f,
@@ -141,21 +150,37 @@ fun DetailScreen(
         label = "detailScrim",
     )
 
-    fun beginDownload(wallpaper: Wallpaper) {
-        val id = Downloader.enqueue(context, wallpaper)
+    // pixiv 多图：当前页的预览图 / 原图
+    val currentPage = vm.pages.getOrNull(pageIndex)
+    val previewUrl = if (item != null && item.isPixiv) {
+        currentPage?.preview?.ifBlank { item.previewUrl } ?: item.previewUrl
+    } else {
+        item?.thumbs?.original?.ifBlank { item?.path.orEmpty() }.orEmpty()
+    }
+    val fullUrl = if (item != null && item.isPixiv) {
+        currentPage?.original?.ifBlank { item.pageOriginalUrl(pageIndex) } ?: item.pageOriginalUrl(pageIndex)
+    } else {
+        item?.path?.ifBlank { item?.thumbs?.original.orEmpty() }.orEmpty()
+    }
+    val downloadKey = item?.downloadKey(pageIndex) ?: "$itemKey#p$pageIndex"
+
+    fun beginDownload(wallpaper: Wallpaper, page: Int, url: String) {
+        val key = wallpaper.downloadKey(page)
+        val id = Downloader.enqueue(context, wallpaper, page, url)
         if (id == null) {
             downloadState = DownloadUi.FAILED
             return
         }
-        DownloadRegistry.put(context, wallpaper.id, id, wallpaper.fileName)
+        DownloadRegistry.put(context, key, id, wallpaper.fileNameFor(page))
         downloadProgress = 0f
         downloadState = DownloadUi.RUNNING
         activeDownloadId = id
+        activeDownloadKey = key
     }
 
-    // 进入详情页时恢复下载状态（已完成 / 正在下 / 已失效）
-    LaunchedEffect(wallpaperId) {
-        val entry = DownloadRegistry.entry(context, wallpaperId)
+    // 进入详情页 / 切页时恢复下载状态（已完成 / 正在下 / 已失效）
+    LaunchedEffect(downloadKey) {
+        val entry = DownloadRegistry.entry(context, downloadKey)
         if (entry == null) {
             downloadState = DownloadUi.IDLE
             return@LaunchedEffect
@@ -167,16 +192,17 @@ fun DetailScreen(
         }
         when (Downloader.progressOf(context, entry.downloadId)?.status) {
             DownloadStatus.SUCCESS -> {
-                DownloadRegistry.markDone(context, wallpaperId)
+                DownloadRegistry.markDone(context, downloadKey)
                 downloadState = DownloadUi.DONE
                 downloadProgress = 1f
             }
             DownloadStatus.RUNNING -> {
                 downloadState = DownloadUi.RUNNING
                 activeDownloadId = entry.downloadId
+                activeDownloadKey = downloadKey
             }
             else -> {
-                DownloadRegistry.remove(context, wallpaperId)
+                DownloadRegistry.remove(context, downloadKey)
                 downloadState = DownloadUi.IDLE
             }
         }
@@ -185,6 +211,7 @@ fun DetailScreen(
     // 轮询系统下载器的进度
     LaunchedEffect(activeDownloadId) {
         val id = activeDownloadId ?: return@LaunchedEffect
+        val key = activeDownloadKey ?: return@LaunchedEffect
         while (true) {
             val progress = Downloader.progressOf(context, id)
             if (progress == null) {
@@ -196,13 +223,13 @@ fun DetailScreen(
                 DownloadStatus.SUCCESS -> {
                     downloadProgress = 1f
                     downloadState = DownloadUi.DONE
-                    DownloadRegistry.markDone(context, wallpaperId)
+                    DownloadRegistry.markDone(context, key)
                     haptics.light()
                     break
                 }
                 DownloadStatus.FAILED -> {
                     downloadState = DownloadUi.FAILED
-                    DownloadRegistry.remove(context, wallpaperId)
+                    DownloadRegistry.remove(context, key)
                     break
                 }
                 DownloadStatus.UNKNOWN -> Unit
@@ -210,6 +237,7 @@ fun DetailScreen(
             kotlinx.coroutines.delay(600)
         }
         activeDownloadId = null
+        activeDownloadKey = null
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(
@@ -217,29 +245,29 @@ fun DetailScreen(
     ) { granted ->
         val waiting = pendingDownload
         pendingDownload = null
-        if (granted && waiting != null) beginDownload(waiting)
+        if (granted && waiting != null) beginDownload(waiting.item, waiting.page, waiting.url)
     }
 
-    val startDownload: (Wallpaper) -> Unit = { wallpaper ->
+    val startDownload: (Wallpaper, Int, String) -> Unit = { wallpaper, page, url ->
         val needsPermission = Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
             ContextCompat.checkSelfPermission(
                 context,
                 Manifest.permission.WRITE_EXTERNAL_STORAGE,
             ) != PackageManager.PERMISSION_GRANTED
         if (needsPermission) {
-            pendingDownload = wallpaper
+            pendingDownload = PendingDownload(wallpaper, page, url)
             permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         } else {
-            beginDownload(wallpaper)
+            beginDownload(wallpaper, page, url)
         }
     }
 
-    // API key 晚到时（刚登录/刚启动）重试一次，避免 NSFW 详情停在 401
+    // API key 晚到时（刚登录/刚启动）重试一次，避免 NSFW 详情停在 401；pixiv 不需要 key
     LaunchedEffect(apiKey) {
-        if (apiKey.isNotBlank() && vm.item == null) vm.load()
+        if (source != SOURCE_PIXIV && apiKey.isNotBlank() && vm.item == null) vm.load()
     }
 
-    LaunchedEffect(item?.id) {
+    LaunchedEffect(item?.uid) {
         item?.let {
             library.recordHistory(it)
             library.updateStoredFavorite(it)
@@ -256,14 +284,14 @@ fun DetailScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .pointerInput(wallpaperId) {
+                .pointerInput(itemKey) {
                     detectTransformGestures { _, pan, zoom, _ ->
                         val next = (scale * zoom).coerceIn(1f, 5f)
                         scale = next
                         offset = if (next > 1f) offset + pan else Offset.Zero
                     }
                 }
-                .pointerInput(wallpaperId) {
+                .pointerInput(itemKey) {
                     detectTapGestures(
                         onTap = {
                             panelVisible = !panelVisible
@@ -302,11 +330,7 @@ fun DetailScreen(
                     }
                 }
                 else -> {
-                    val url = if (showOriginal) {
-                        item.path.ifBlank { item.thumbs.original }
-                    } else {
-                        item.thumbs.original.ifBlank { item.path }
-                    }
+                    val url = if (showOriginal) fullUrl else previewUrl
                     // iOS 相册式背景：同一张图放大模糊铺满屏幕
                     AsyncImage(
                         model = ImageRequest.Builder(context).data(item.thumbUrl).build(),
@@ -319,7 +343,7 @@ fun DetailScreen(
                     Box(Modifier.fillMaxSize().background(Color(0x8C000000)))
                     SubcomposeAsyncImage(
                         model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
-                        contentDescription = item.displayResolution,
+                        contentDescription = item.displayTitle,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
@@ -359,15 +383,42 @@ fun DetailScreen(
                             ),
                     )
                     if (scale <= 1.05f) {
-                        Text(
-                            text = if (panelVisible) "轻点隐藏界面 · 双击放大" else "轻点显示界面 · 双击放大",
-                            fontSize = 11.sp,
-                            color = Color(0x99FFFFFF),
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .statusBarsPadding()
-                                .padding(top = 58.dp),
-                        )
+                        if (item.hasPages && panelVisible) {
+                            PageSwitcher(
+                                pageIndex = pageIndex,
+                                pageCount = vm.pages.size.takeIf { it > 0 } ?: item.pageCount,
+                                onPrev = {
+                                    if (pageIndex > 0) {
+                                        pageIndex -= 1
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                        haptics.light()
+                                    }
+                                },
+                                onNext = {
+                                    if (pageIndex < item.pageCount - 1) {
+                                        pageIndex += 1
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                        haptics.light()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .statusBarsPadding()
+                                    .padding(top = 50.dp),
+                            )
+                        } else {
+                            Text(
+                                text = if (panelVisible) "轻点隐藏界面 · 双击放大" else "轻点显示界面 · 双击放大",
+                                fontSize = 11.sp,
+                                color = Color(0x99FFFFFF),
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .statusBarsPadding()
+                                    .padding(top = 58.dp),
+                            )
+                        }
                     } else {
                         val resetInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         Box(
@@ -427,7 +478,7 @@ fun DetailScreen(
                 tint = Pal.OverlayButtonIcon,
                 backgroundColor = Pal.OverlayButtonBackground,
                 borderColor = Pal.OverlayButtonBorder,
-                onClick = { item?.let(startDownload) },
+                onClick = { item?.let { startDownload(it, pageIndex, fullUrl) } },
             )
             Spacer(Modifier.width(9.dp))
             Box {
@@ -445,18 +496,20 @@ fun DetailScreen(
                     onDismissRequest = { menuOpen = false },
                     containerColor = Pal.SurfaceAlt,
                 ) {
-                    DropdownMenuItem(
-                        text = { Text("更多类似") },
-                        onClick = {
-                            menuOpen = false
-                            item?.let { onOpenSimilar(it.id) }
-                        },
-                    )
+                    if (item != null && !item.isPixiv) {
+                        DropdownMenuItem(
+                            text = { Text("更多类似") },
+                            onClick = {
+                                menuOpen = false
+                                onOpenSimilar(item.id)
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text("用浏览器打开原站") },
                         onClick = {
                             menuOpen = false
-                            item?.let { openUrl(context, it.shortUrl.ifBlank { it.url }) }
+                            item?.let { openUrl(context, it.webUrl) }
                         },
                     )
                     DropdownMenuItem(
@@ -473,6 +526,26 @@ fun DetailScreen(
                             showOriginal = !showOriginal
                         },
                     )
+                    if (item != null && item.isPixiv && item.pageCount > 1) {
+                        DropdownMenuItem(
+                            text = { Text("下载全部 ${item.pageCount} 页") },
+                            onClick = {
+                                menuOpen = false
+                                var started = 0
+                                for (index in 0 until item.pageCount) {
+                                    val pageUrl = vm.pages.getOrNull(index)?.original
+                                        ?.ifBlank { item.pageOriginalUrl(index) }
+                                        ?: item.pageOriginalUrl(index)
+                                    if (Downloader.enqueue(context, item, index, pageUrl) != null) started++
+                                }
+                                Toast.makeText(
+                                    context,
+                                    "已加入下载队列 $started 页",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                    }
                 }
             }
             }
@@ -501,16 +574,40 @@ fun DetailScreen(
                 ) {
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = wallpaper.displayResolution,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Pal.Label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (wallpaper.isPixiv) {
+                                        wallpaper.displayTitle
+                                    } else {
+                                        wallpaper.displayResolution
+                                    },
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = Pal.Label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                Spacer(Modifier.width(9.dp))
+                                Badge(text = wallpaper.purityLabel, purity = wallpaper.purity)
+                            }
+                            if (wallpaper.isPixiv) {
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = buildString {
+                                        append(wallpaper.categoryLabel)
+                                        if (wallpaper.hasPages) append(" · 第 ${pageIndex + 1} / ${wallpaper.pageCount} 页")
+                                        if (wallpaper.aiType > 0) append(" · AI")
+                                        if (wallpaper.authorName.isNotBlank()) append(" · ${wallpaper.authorName}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Pal.LabelSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(9.dp))
-                        Badge(text = wallpaper.purityLabel, purity = wallpaper.purity)
-                        Spacer(Modifier.weight(1f))
                         Text(
                             text = if (showOriginal) "预览" else "原图",
                             fontSize = 12.sp,
@@ -523,22 +620,41 @@ fun DetailScreen(
                         )
                     }
                     Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "${wallpaper.categoryLabel} · ${formatFileSize(wallpaper.fileSize)} · ${wallpaper.formatLabel} · " +
-                            "浏览 ${wallpaper.views.toCompact()} · 收藏 ${wallpaper.favorites.toCompact()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Pal.LabelSecondary,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = buildString {
-                            append("上传于 ${formatDate(wallpaper.createdAt)}")
-                            val uploader = wallpaper.uploader?.username
-                            if (!uploader.isNullOrBlank()) append(" · 作者 $uploader")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Pal.LabelSecondary,
-                    )
+                    if (wallpaper.isPixiv) {
+                        Text(
+                            text = buildString {
+                                append(wallpaper.displayResolution)
+                                if (wallpaper.favorites > 0) append(" · 收藏 ${wallpaper.favorites.toCompact()}")
+                                if (wallpaper.views > 0) append(" · 浏览 ${wallpaper.views.toCompact()}")
+                                if (wallpaper.hasPages) append(" · 共 ${wallpaper.pageCount} 页")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.LabelSecondary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "上传于 ${formatDate(wallpaper.createdAt)} · pixiv",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.LabelSecondary,
+                        )
+                    } else {
+                        Text(
+                            text = "${wallpaper.categoryLabel} · ${formatFileSize(wallpaper.fileSize)} · ${wallpaper.formatLabel} · " +
+                                "浏览 ${wallpaper.views.toCompact()} · 收藏 ${wallpaper.favorites.toCompact()}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.LabelSecondary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = buildString {
+                                append("上传于 ${formatDate(wallpaper.createdAt)}")
+                                val uploader = wallpaper.uploader?.username
+                                if (!uploader.isNullOrBlank()) append(" · 作者 $uploader")
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Pal.LabelSecondary,
+                        )
+                    }
                     val tags = wallpaper.tags.orEmpty().filter { it.name.isNotBlank() }
                     if (tags.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
@@ -555,16 +671,18 @@ fun DetailScreen(
                                 color = Pal.LabelTertiary,
                             )
                             Spacer(Modifier.weight(1f))
-                            Text(
-                                text = "更多类似 ›",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Pal.Accent,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .clickable { onOpenSimilar(wallpaper.id) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                            if (!wallpaper.isPixiv) {
+                                Text(
+                                    text = "更多类似 ›",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Pal.Accent,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { onOpenSimilar(wallpaper.id) }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
                         }
                         Spacer(Modifier.height(8.dp))
                         FlowRow(
@@ -572,7 +690,10 @@ fun DetailScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             tags.take(12).forEach { tag ->
-                                TagPill(name = tag.name, onClick = { onOpenTag(tag.name) })
+                                TagPill(
+                                    name = tag.name,
+                                    onClick = { onOpenTag(wallpaper.source, tag.name) },
+                                )
                             }
                         }
                     }
@@ -581,7 +702,7 @@ fun DetailScreen(
                         Box(modifier = Modifier.weight(1f)) {
                             IosButton(
                                 text = when (downloadState) {
-                                    DownloadUi.IDLE -> "下载壁纸"
+                                    DownloadUi.IDLE -> if (wallpaper.isPixiv) "下载本页" else "下载壁纸"
                                     DownloadUi.RUNNING -> "下载中 ${(downloadProgress * 100).toInt()}%"
                                     DownloadUi.DONE -> "下载完成"
                                     DownloadUi.FAILED -> "下载失败，点此重试"
@@ -595,7 +716,7 @@ fun DetailScreen(
                                     if (downloadState == DownloadUi.DONE) {
                                         onOpenDownloads()
                                     } else {
-                                        startDownload(wallpaper)
+                                        startDownload(wallpaper, pageIndex, fullUrl)
                                     }
                                 },
                                 modifier = Modifier.fillMaxWidth(),
@@ -619,7 +740,7 @@ fun DetailScreen(
                         IosButton(
                             text = "原站",
                             style = IosButtonStyle.Tinted,
-                            onClick = { openUrl(context, wallpaper.shortUrl.ifBlank { wallpaper.url }) },
+                            onClick = { openUrl(context, wallpaper.webUrl) },
                         )
                     }
                     }
@@ -633,6 +754,71 @@ fun DetailScreen(
 
 /** 详情页下载按钮的四种状态。 */
 private enum class DownloadUi { IDLE, RUNNING, DONE, FAILED }
+
+/** 等存储权限时先记住要下的是哪一页。 */
+private data class PendingDownload(val item: Wallpaper, val page: Int, val url: String)
+
+/** pixiv 多图作品的翻页器：浮在图片顶部中间。 */
+@Composable
+private fun PageSwitcher(
+    pageIndex: Int,
+    pageCount: Int,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(Color(0x66000000))
+            .border(0.8.dp, Color(0x33FFFFFF), CircleShape)
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PageArrow(
+            icon = Icons.Filled.KeyboardArrowLeft,
+            enabled = pageIndex > 0,
+            description = "上一页",
+            onClick = onPrev,
+        )
+        Text(
+            text = "${pageIndex + 1} / $pageCount",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        PageArrow(
+            icon = Icons.Filled.KeyboardArrowRight,
+            enabled = pageIndex < pageCount - 1,
+            description = "下一页",
+            onClick = onNext,
+        )
+    }
+}
+
+@Composable
+private fun PageArrow(
+    icon: ImageVector,
+    enabled: Boolean,
+    description: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            tint = if (enabled) Color.White else Color(0x4DFFFFFF),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
 
 @Composable
 private fun TagPill(name: String, onClick: () -> Unit) {

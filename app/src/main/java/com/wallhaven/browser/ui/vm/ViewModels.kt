@@ -10,6 +10,10 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wallhaven.browser.data.ApiKeyStore
 import com.wallhaven.browser.data.LocalStore
+import com.wallhaven.browser.data.PixivApi
+import com.wallhaven.browser.data.PixivPageUrls
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.data.SearchResponse
 import com.wallhaven.browser.data.TagStat
 import com.wallhaven.browser.data.Wallpaper
@@ -69,6 +73,10 @@ abstract class PagedViewModel(app: Application) : AndroidViewModel(app) {
 
     protected abstract suspend fun fetchPage(page: Int, seed: String?): SearchResponse
 
+    /** 出错时按哪个来源翻译错误信息（pixiv 的提示和 wallhaven 不一样）。 */
+    protected open val errorSource: String
+        get() = SOURCE_WALLHAVEN
+
     /** 每页数据到手后可以在这里重排（首页按本机比例优先就靠它）。 */
     protected open fun arrange(data: List<Wallpaper>, page: Int): List<Wallpaper> = data
 
@@ -116,10 +124,10 @@ abstract class PagedViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 AppLog.error(
                     "Feed",
-                    "${this@PagedViewModel::class.simpleName} 第 ${target} 页加载失败：${e.friendlyMessage()}",
+                    "${this@PagedViewModel::class.simpleName} 第 ${target} 页加载失败：${e.friendlyMessage(errorSource)}",
                     e,
                 )
-                error = e.friendlyMessage()
+                error = e.friendlyMessage(errorSource)
             } finally {
                 isLoading = false
             }
@@ -575,15 +583,121 @@ class SearchViewModel(
     }
 }
 
+enum class PixivRank(val title: String, val mode: String, val content: String = "illust") {
+    Daily("日榜", "daily"),
+    Weekly("周榜", "weekly"),
+    Monthly("月榜", "monthly"),
+    Rookie("新人榜", "rookie"),
+    Original("原创榜", "original", "all"),
+}
+
+/**
+ * pixiv 排行榜。不用登录也能读：日/周/月榜各 500 名（10 页 × 50），
+ * R-18 作品会被 pixiv 打码，这里直接过滤掉。
+ */
+class PixivRankViewModel(
+    app: Application,
+    private val rank: PixivRank,
+) : PagedViewModel(app) {
+
+    override val errorSource: String
+        get() = SOURCE_PIXIV
+
+    init {
+        refresh()
+    }
+
+    override suspend fun fetchPage(page: Int, seed: String?): SearchResponse =
+        PixivApi.ranking(rank.mode, page, rank.content)
+
+    companion object {
+        fun factory(app: Application, rank: PixivRank) = viewModelFactory {
+            initializer { PixivRankViewModel(app, rank) }
+        }
+    }
+}
+
+/**
+ * pixiv 搜索。没输关键词时不发请求；
+ * 搜到结果后会带回 pixiv 的关联标签，点一下就能接着搜。
+ */
+class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
+
+    private val store = LocalStore(app)
+
+    override val errorSource: String
+        get() = SOURCE_PIXIV
+
+    var query by mutableStateOf("")
+        private set
+
+    /** date_d 最新 / date 最早 / popular_d 热门 */
+    var order by mutableStateOf("date_d")
+        private set
+
+    var relatedTags by mutableStateOf<List<Pair<String, String>>>(emptyList())
+        private set
+
+    var searchHistory by mutableStateOf(store.pixivSearchHistory())
+        private set
+
+    init {
+        refresh()
+    }
+
+    override suspend fun fetchPage(page: Int, seed: String?): SearchResponse {
+        val keyword = query
+        if (keyword.isBlank()) {
+            if (page == 1) relatedTags = emptyList()
+            return SearchResponse()
+        }
+        val result = PixivApi.search(keyword, order, page)
+        if (page == 1) relatedTags = result.relatedTags
+        return result.response
+    }
+
+    fun submit(newQuery: String? = null) {
+        if (newQuery != null) query = newQuery.trim()
+        if (query.isNotBlank()) {
+            store.addPixivSearchHistory(query)
+            searchHistory = store.pixivSearchHistory()
+        }
+        refresh()
+    }
+
+    fun clearSearchHistory() {
+        store.clearPixivSearchHistory()
+        searchHistory = store.pixivSearchHistory()
+    }
+
+    fun updateOrder(value: String) {
+        if (order == value) return
+        order = value
+        if (query.isNotBlank()) refresh()
+    }
+
+    companion object {
+        fun factory(app: Application) = viewModelFactory {
+            initializer { PixivSearchViewModel(app) }
+        }
+    }
+}
+
 class DetailViewModel(
     app: Application,
-    private val wallpaperId: String,
+    private val source: String,
+    private val itemId: String,
 ) : AndroidViewModel(app) {
 
     private val store = LocalStore(app)
 
     var item by mutableStateOf<Wallpaper?>(null)
         private set
+
+    /** pixiv 多图作品的每一页地址；wallhaven 恒为空。 */
+    var pages by mutableStateOf<List<PixivPageUrls>>(emptyList())
+        private set
+
     var isLoading by mutableStateOf(true)
         private set
     var error by mutableStateOf<String?>(null)
@@ -598,15 +712,22 @@ class DetailViewModel(
         error = null
         viewModelScope.launch {
             try {
-                item = WallhavenApi.wallpaper(wallpaperId)
+                if (source == SOURCE_PIXIV) {
+                    val detail = PixivApi.illust(itemId)
+                    item = detail.item
+                    pages = detail.pages
+                } else {
+                    item = WallhavenApi.wallpaper(itemId)
+                    pages = emptyList()
+                }
             } catch (e: Exception) {
-                val cached = store.findLocally(wallpaperId)
+                val cached = store.findLocally(itemId, source)
                 if (cached != null) {
-                    AppLog.warn("Detail", "详情 $wallpaperId 联网失败，改用本地缓存：${e.friendlyMessage()}")
+                    AppLog.warn("Detail", "详情 $itemId 联网失败，改用本地缓存：${e.friendlyMessage(source)}")
                     item = cached
                 } else {
-                    AppLog.error("Detail", "详情 $wallpaperId 加载失败：${e.friendlyMessage()}", e)
-                    error = e.friendlyMessage()
+                    AppLog.error("Detail", "详情 $itemId 加载失败：${e.friendlyMessage(source)}", e)
+                    error = e.friendlyMessage(source)
                 }
             } finally {
                 isLoading = false
@@ -615,8 +736,8 @@ class DetailViewModel(
     }
 
     companion object {
-        fun factory(app: Application, id: String) = viewModelFactory {
-            initializer { DetailViewModel(app, id) }
+        fun factory(app: Application, source: String, id: String) = viewModelFactory {
+            initializer { DetailViewModel(app, source, id) }
         }
     }
 }
@@ -794,7 +915,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         favorites = store.favorites()
         history = store.history()
         favoriteIds = favorites.mapTo(HashSet()) { it.id }
-        favoriteTagStats = computeTagStats(favorites)
+        // 常用标签统计只统计 wallhaven：点标签跳的是 wallhaven 搜索
+        favoriteTagStats = computeTagStats(favorites.filterNot { it.isPixiv })
     }
 
     private fun computeTagStats(list: List<Wallpaper>): List<TagStat> {
@@ -812,7 +934,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
             .map { TagStat(it.key, it.value) }
     }
 
-    fun favoritesWithTags(): Int = favorites.count { !it.tags.isNullOrEmpty() }
+    fun favoritesWithTags(): Int = favorites.count { !it.isPixiv && !it.tags.isNullOrEmpty() }
 
     /** 详情页拿到完整数据后，顺手刷新收藏里那条记录的标签。 */
     fun updateStoredFavorite(wallpaper: Wallpaper) {
@@ -823,10 +945,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** 收藏里有些是从列表直接收藏的，没有标签；这里按需补齐（每次最多 60 张，3 并发）。 */
+    /** 收藏里有些是从列表直接收藏的，没有标签；这里按需补齐（wallhaven 才需要）。 */
     fun refreshFavoriteTags() {
         if (tagsRefreshing) return
-        val missing = favorites.filter { it.tags.isNullOrEmpty() }
+        val missing = favorites.filter { !it.isPixiv && it.tags.isNullOrEmpty() }
         if (missing.isEmpty()) return
         tagsRefreshing = true
         viewModelScope.launch {

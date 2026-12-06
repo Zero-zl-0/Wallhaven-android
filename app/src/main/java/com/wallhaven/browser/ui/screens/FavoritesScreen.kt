@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.EmptyState
 import com.wallhaven.browser.ui.components.ErrorPanel
@@ -79,20 +81,31 @@ import com.wallhaven.browser.util.formatDate
 fun FavoritesScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
-    onOpenWallpaper: (String) -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     onOpenTag: (String) -> Unit,
     onOpenLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showCloud by rememberSaveable { mutableStateOf(false) }
+    var sourceFilter by rememberSaveable { mutableStateOf("all") }
     var deleteStep by remember { mutableIntStateOf(0) }
     var pendingUnfavorite by remember { mutableStateOf<Wallpaper?>(null) }
     var unfavoriteStep by remember { mutableIntStateOf(0) }
 
-    val visibleFavorites = remember(library.favorites, library.hideRestricted) {
-        if (library.hideRestricted) library.favorites.filter { it.purity == "sfw" } else library.favorites
+    val visibleFavorites = remember(library.favorites, library.hideRestricted, sourceFilter) {
+        var list = library.favorites
+        if (library.hideRestricted) list = list.filter { it.purity == "sfw" }
+        when (sourceFilter) {
+            SOURCE_WALLHAVEN -> list.filterNot { it.isPixiv }
+            SOURCE_PIXIV -> list.filter { it.isPixiv }
+            else -> list
+        }
     }
-    val hiddenLocalCount = library.favorites.size - visibleFavorites.size
+    val hiddenLocalCount = remember(library.favorites, library.hideRestricted) {
+        if (library.hideRestricted) library.favorites.count { it.purity != "sfw" } else 0
+    }
+    val pixivCount = library.favorites.count { it.isPixiv }
+    val wallhavenCount = library.favorites.size - pixivCount
     val visibleCloud = remember(account.cloudFavorites, library.hideRestricted) {
         if (library.hideRestricted) {
             account.cloudFavorites.filter { it.purity == "sfw" }
@@ -124,7 +137,7 @@ fun FavoritesScreen(
                 }
             } else {
                 val hidden = if (hiddenLocalCount > 0) " · 已隐藏 $hiddenLocalCount 张限制级" else ""
-                "共 ${visibleFavorites.size} 张 · 只保存在这台手机上$hidden"
+                "wallhaven $wallhavenCount · pixiv $pixivCount · 只保存在这台手机上$hidden"
             },
             actions = {
                 GlassIconButton(
@@ -175,6 +188,33 @@ fun FavoritesScreen(
             )
         }
 
+        if (!showCloud && pixivCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PillChip(
+                    text = "全部 ${library.favorites.size}",
+                    selected = sourceFilter == "all",
+                    onClick = { sourceFilter = "all" },
+                )
+                PillChip(
+                    text = "Wallhaven $wallhavenCount",
+                    selected = sourceFilter == SOURCE_WALLHAVEN,
+                    onClick = { sourceFilter = SOURCE_WALLHAVEN },
+                )
+                PillChip(
+                    text = "Pixiv $pixivCount",
+                    selected = sourceFilter == SOURCE_PIXIV,
+                    onClick = { sourceFilter = SOURCE_PIXIV },
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+
         if (showCloud) {
             CloudFavoritesContent(
                 library = library,
@@ -188,6 +228,13 @@ fun FavoritesScreen(
             LocalFavoritesContent(
                 library = library,
                 items = visibleFavorites,
+                emptyText = when {
+                    sourceFilter != "all" && visibleFavorites.isEmpty() ->
+                        "这个来源还没有收藏\n切到「全部」看看其它来源"
+                    library.favorites.isNotEmpty() && visibleFavorites.isEmpty() ->
+                        "当前设置隐藏了限制级内容\n点右上角的眼睛按钮就能显示"
+                    else -> "还没有收藏任何图片\n在榜单或搜索里点卡片右上角的小心心就能收藏"
+                },
                 onOpenWallpaper = onOpenWallpaper,
                 onOpenTag = onOpenTag,
                 onUnfavorite = { pendingUnfavorite = it },
@@ -305,7 +352,8 @@ fun FavoritesScreen(
 private fun LocalFavoritesContent(
     library: LibraryViewModel,
     items: List<Wallpaper>,
-    onOpenWallpaper: (String) -> Unit,
+    emptyText: String,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     onOpenTag: (String) -> Unit,
     onUnfavorite: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
@@ -325,7 +373,7 @@ private fun LocalFavoritesContent(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = "${library.favoritesWithTags()}/${library.favorites.size} 张已识别 · 点击搜索",
+                    text = "${library.favoritesWithTags()}/${library.favorites.count { !it.isPixiv }} 张 wallhaven 收藏已识别 · 点击搜索",
                     style = MaterialTheme.typography.labelSmall,
                     color = Pal.LabelTertiary,
                 )
@@ -352,7 +400,7 @@ private fun LocalFavoritesContent(
             isLoading = false,
             error = null,
             favoriteIds = library.favoriteIds,
-            onItemClick = { onOpenWallpaper(it.id) },
+            onItemClick = { onOpenWallpaper(it) },
             onToggleFavorite = { onUnfavorite(it) },
             onRetry = {},
             onLoadMore = {},
@@ -361,11 +409,7 @@ private fun LocalFavoritesContent(
             initialIndex = library.localScrollIndex,
             initialOffset = library.localScrollOffset,
             onScrollChanged = { index, offset -> library.rememberLocalScroll(index, offset) },
-            emptyText = if (library.favorites.isNotEmpty() && items.isEmpty()) {
-                "当前设置隐藏了 Sketchy / NSFW 内容\n点右上角的眼睛按钮就能显示"
-            } else {
-                "还没有收藏任何壁纸\n在榜单或搜索里点卡片右上角的小心心就能收藏"
-            },
+            emptyText = emptyText,
         )
     }
 }
@@ -376,7 +420,7 @@ private fun CloudFavoritesContent(
     account: AccountViewModel,
     items: List<Wallpaper>,
     onOpenLogin: () -> Unit,
-    onOpenWallpaper: (String) -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
@@ -419,7 +463,7 @@ private fun CloudFavoritesContent(
                 isLoading = account.cloudLoading,
                 error = if (account.cloudFavorites.isEmpty()) null else error,
                 favoriteIds = emptySet(),
-                onItemClick = { onOpenWallpaper(it.id) },
+                onItemClick = { onOpenWallpaper(it) },
                 onToggleFavorite = {},
                 onRetry = { account.refreshCloud() },
                 onLoadMore = {},
@@ -443,7 +487,7 @@ private fun CloudFavoritesContent(
 fun HistoryScreen(
     library: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenWallpaper: (String) -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
@@ -475,8 +519,8 @@ fun HistoryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(library.history, key = { it.id }) { wallpaper ->
-                    HistoryRow(wallpaper = wallpaper, onClick = { onOpenWallpaper(wallpaper.id) })
+                items(library.history, key = { it.uid }) { wallpaper ->
+                    HistoryRow(wallpaper = wallpaper, onClick = { onOpenWallpaper(wallpaper) })
                 }
             }
         }
@@ -516,7 +560,7 @@ private fun HistoryRow(wallpaper: Wallpaper, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = wallpaper.displayResolution,
+                text = wallpaper.displayTitle,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Pal.Label,
@@ -525,7 +569,7 @@ private fun HistoryRow(wallpaper: Wallpaper, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = "${wallpaper.categoryLabel} · ${formatDate(wallpaper.createdAt)}",
+                text = "${wallpaper.sourceLabel.lowercase()} · ${wallpaper.categoryLabel} · ${formatDate(wallpaper.createdAt)}",
                 style = MaterialTheme.typography.bodySmall,
                 color = Pal.LabelSecondary,
                 maxLines = 1,

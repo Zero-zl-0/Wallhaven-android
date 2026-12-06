@@ -25,14 +25,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -56,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -67,12 +63,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.TagStat
+import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.IosButton
 import com.wallhaven.browser.ui.components.IosButtonStyle
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.PillChip
+import com.wallhaven.browser.ui.components.SearchField
+import com.wallhaven.browser.ui.components.SourceSwitch
 import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.AccountViewModel
@@ -149,10 +149,22 @@ private val colorPalette = listOf(
 fun SearchScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
-    onOpenWallpaper: (String) -> Unit,
+    source: String,
+    onSourceChange: (String) -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
 ) {
+    if (source == SOURCE_PIXIV) {
+        PixivSearchScreen(
+            library = library,
+            onSourceChange = onSourceChange,
+            onOpenWallpaper = onOpenWallpaper,
+            modifier = modifier,
+            initialQuery = initialQuery,
+        )
+        return
+    }
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val configuration = LocalConfiguration.current
@@ -189,7 +201,9 @@ fun SearchScreen(
             subtitle = if (vm.total > 0) "找到 ${vm.total} 张" else "关键词、标签都能搜",
         )
         Spacer(Modifier.height(12.dp))
-        IosSearchField(
+        SourceSwitch(source = source, onSourceChange = onSourceChange)
+        Spacer(Modifier.height(10.dp))
+        SearchField(
             value = text,
             onValueChange = { newValue ->
                 val hadQuery = text.isNotBlank()
@@ -204,6 +218,7 @@ fun SearchScreen(
                 focusManager.clearFocus()
                 vm.submit(text)
             },
+            placeholder = "搜索标签或关键词，例如 cyberpunk",
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
@@ -293,7 +308,7 @@ fun SearchScreen(
             isLoading = vm.isLoading,
             error = vm.error,
             favoriteIds = library.favoriteIds,
-            onItemClick = { onOpenWallpaper(it.id) },
+            onItemClick = { onOpenWallpaper(it) },
             onToggleFavorite = { library.toggleFavorite(it) },
             onRetry = { vm.retry() },
             onLoadMore = { vm.loadMore() },
@@ -322,73 +337,6 @@ fun SearchScreen(
                 tagsRefreshing = library.tagsRefreshing,
                 onDone = { showFilters = false },
             )
-        }
-    }
-}
-
-@Composable
-private fun IosSearchField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSearch: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .height(46.dp)
-            .clip(CircleShape)
-            .background(Pal.Field)
-            .border(0.8.dp, Pal.Hairline, CircleShape)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Filled.Search,
-            contentDescription = null,
-            tint = Pal.LabelTertiary,
-            modifier = Modifier.size(17.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Pal.Label),
-            cursorBrush = SolidColor(Pal.Accent),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-            modifier = Modifier.weight(1f),
-            decorationBox = { innerTextField ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (value.isEmpty()) {
-                        Text(
-                            text = "搜索标签或关键词，例如 cyberpunk",
-                            fontSize = 15.sp,
-                            color = Pal.LabelTertiary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    innerTextField()
-                }
-            },
-        )
-        if (value.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(Pal.ChipBackground)
-                    .clickable { onValueChange("") },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = "清空",
-                    tint = Pal.LabelSecondary,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
         }
     }
 }

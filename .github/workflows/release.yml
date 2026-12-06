@@ -1,6 +1,6 @@
 name: Build & Release APK
 
-# 推送 v1.8.2 这样的 tag 时自动：
+# 推送 v2.0.0 这样的 tag 时自动：
 #   1. 用仓库里的 keystore（从 Secrets 读取）签出正式包
 #   2. 创建同名 Release 并上传 APK
 # 这样 App 里的「检查更新」就能直接下载安装
@@ -85,7 +85,7 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
           body: |
-            Wallhaven 壁纸 ${{ github.ref_name }}
+            Wallhaven & Pixiv 图片浏览器 ${{ github.ref_name }}
 
             - 版本：v${{ steps.version.outputs.version }}（versionCode ${{ steps.version.outputs.code }}）
             - 安装包：`Wallhaven-v${{ steps.version.outputs.version }}.apk`

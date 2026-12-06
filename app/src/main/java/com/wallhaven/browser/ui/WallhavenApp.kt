@@ -1,7 +1,7 @@
 package com.wallhaven.browser.ui
 
-import android.net.Uri
 import android.app.Application
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -37,6 +40,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.wallhaven.browser.data.LocalStore
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_WALLHAVEN
+import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.GlassTabBar
 import com.wallhaven.browser.ui.components.LocalHazeState
 import com.wallhaven.browser.ui.components.LocalPreviewSettings
@@ -52,7 +59,6 @@ import com.wallhaven.browser.ui.screens.LogScreen
 import com.wallhaven.browser.ui.screens.SearchScreen
 import com.wallhaven.browser.ui.screens.SettingsScreen
 import com.wallhaven.browser.ui.screens.SimilarScreen
-import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
 import dev.chrisbanes.haze.HazeState
@@ -75,11 +81,24 @@ fun WallhavenApp() {
     val library: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
     val account: AccountViewModel = viewModel(factory = AccountViewModel.factory(app))
     val previews = remember(app) { PreviewSettings(LocalStore(app)) }
+    val store = remember(app) { LocalStore(app) }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val baseRoute = currentRoute?.substringBefore('?')
     val hazeState = remember { HazeState() }
+
+    // 当前图片源（wallhaven / pixiv），所有分区共用一份，选择会记在本机
+    var source by rememberSaveable { mutableStateOf(store.imageSource) }
+    fun changeSource(next: String) {
+        if (next == source) return
+        source = next
+        store.imageSource = next
+    }
+
+    val openItem: (Wallpaper) -> Unit = { item ->
+        navController.navigate("$ROUTE_DETAIL/${item.source}/${item.id}")
+    }
 
     val tabs = listOf(
         TabItem(ROUTE_EXPLORE, "榜单", Icons.Outlined.Whatshot, Icons.Filled.Whatshot),
@@ -108,14 +127,18 @@ fun WallhavenApp() {
                 composable(ROUTE_EXPLORE) {
                     ExploreScreen(
                         library = library,
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        source = source,
+                        onSourceChange = { changeSource(it) },
+                        onOpenWallpaper = openItem,
                     )
                 }
                 composable(ROUTE_SEARCH) {
                     SearchScreen(
                         library = library,
                         account = account,
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        source = source,
+                        onSourceChange = { changeSource(it) },
+                        onOpenWallpaper = openItem,
                     )
                 }
                 composable(
@@ -130,7 +153,9 @@ fun WallhavenApp() {
                     SearchScreen(
                         library = library,
                         account = account,
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        source = source,
+                        onSourceChange = { changeSource(it) },
+                        onOpenWallpaper = openItem,
                         initialQuery = entry.arguments?.getString("q").orEmpty(),
                     )
                 }
@@ -138,8 +163,9 @@ fun WallhavenApp() {
                     FavoritesScreen(
                         library = library,
                         account = account,
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        onOpenWallpaper = openItem,
                         onOpenTag = { tag ->
+                            changeSource(SOURCE_WALLHAVEN)
                             navController.navigate("search?q=" + Uri.encode("+$tag"))
                         },
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
@@ -149,6 +175,7 @@ fun WallhavenApp() {
                     SettingsScreen(
                         library = library,
                         account = account,
+                        source = source,
                         onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                         onOpenLogs = { navController.navigate(ROUTE_LOGS) },
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
@@ -172,7 +199,9 @@ fun WallhavenApp() {
                         seedId = entry.arguments?.getString("id").orEmpty(),
                         library = library,
                         onBack = { navController.popBackStack() },
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        onOpenWallpaper = { id ->
+                            navController.navigate("$ROUTE_DETAIL/$SOURCE_WALLHAVEN/$id")
+                        },
                     )
                 }
                 composable(ROUTE_LOGS) {
@@ -182,24 +211,39 @@ fun WallhavenApp() {
                     HistoryScreen(
                         library = library,
                         onBack = { navController.popBackStack() },
-                        onOpenWallpaper = { id -> navController.navigate("$ROUTE_DETAIL/$id") },
+                        onOpenWallpaper = openItem,
                     )
                 }
                 composable(
-                    route = "$ROUTE_DETAIL/{id}",
-                    arguments = listOf(navArgument("id") { type = NavType.StringType }),
+                    route = "$ROUTE_DETAIL/{source}/{id}",
+                    arguments = listOf(
+                        navArgument("source") {
+                            type = NavType.StringType
+                            defaultValue = SOURCE_WALLHAVEN
+                        },
+                        navArgument("id") { type = NavType.StringType },
+                    ),
                 ) { entry ->
-                DetailScreen(
-                    wallpaperId = entry.arguments?.getString("id").orEmpty(),
-                    library = library,
-                    apiKey = account.apiKey,
-                    onBack = { navController.popBackStack() },
-                    onOpenTag = { tag ->
-                        navController.navigate("search?q=" + Uri.encode("+$tag"))
-                    },
-                    onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
-                    onOpenSimilar = { id -> navController.navigate("similar/$id") },
-                )
+                    val itemSource = entry.arguments?.getString("source").orEmpty()
+                        .ifBlank { SOURCE_WALLHAVEN }
+                    DetailScreen(
+                        source = itemSource,
+                        itemId = entry.arguments?.getString("id").orEmpty(),
+                        library = library,
+                        apiKey = account.apiKey,
+                        onBack = { navController.popBackStack() },
+                        onOpenTag = { tagSource, tag ->
+                            if (tagSource == SOURCE_PIXIV) {
+                                changeSource(SOURCE_PIXIV)
+                                navController.navigate("search?q=" + Uri.encode(tag))
+                            } else {
+                                changeSource(SOURCE_WALLHAVEN)
+                                navController.navigate("search?q=" + Uri.encode("+$tag"))
+                            }
+                        },
+                        onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
+                        onOpenSimilar = { id -> navController.navigate("similar/$id") },
+                    )
                 }
             }
 

@@ -18,16 +18,27 @@ fun openUrl(context: Context, url: String) {
 }
 
 fun shareWallpaper(context: Context, wallpaper: Wallpaper) {
-    val link = wallpaper.shortUrl.ifBlank { wallpaper.url }
+    val link = wallpaper.webUrl
     if (link.isBlank()) return
     try {
+        val subject = if (wallpaper.isPixiv) {
+            "pixiv ${wallpaper.displayTitle}"
+        } else {
+            "wallhaven ${wallpaper.displayResolution}"
+        }
+        val text = if (wallpaper.isPixiv) {
+            val author = wallpaper.authorName.ifBlank { "未知作者" }
+            "pixiv 插画「${wallpaper.displayTitle}」 by $author：$link"
+        } else {
+            "wallhaven.cc 壁纸 ${wallpaper.displayResolution}：$link"
+        }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "wallhaven ${wallpaper.displayResolution}")
-            putExtra(Intent.EXTRA_TEXT, "wallhaven.cc 壁纸 ${wallpaper.displayResolution}：$link")
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, text)
         }
         context.startActivity(
-            Intent.createChooser(intent, "分享壁纸链接").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            Intent.createChooser(intent, "分享图片链接").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     } catch (e: Exception) {
         Toast.makeText(context, "分享失败", Toast.LENGTH_SHORT).show()

@@ -108,7 +108,7 @@ fun WallpaperCard(
                 .data(imageUrl)
                 .crossfade(180)
                 .build(),
-            contentDescription = wallpaper.displayResolution,
+            contentDescription = wallpaper.displayTitle,
             contentScale = if (fullPreview) ContentScale.Fit else ContentScale.Crop,
             placeholder = ColorPainter(Color(0xFF1B1B22)),
             error = ColorPainter(Color(0xFF26262E)),
@@ -150,15 +150,37 @@ fun WallpaperCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = wallpaper.categoryLabel,
+                text = buildString {
+                    append(wallpaper.categoryLabel)
+                    if (wallpaper.isPixiv && wallpaper.hasPages) append(" · ${wallpaper.pageCount}页")
+                },
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
                 color = Color(0xB3FFFFFF),
             )
         }
+        if (wallpaper.isPixiv && wallpaper.purity == "sfw") {
+            // 两种来源混在一起的页面（收藏/历史）里，一眼看出这张来自 pixiv
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(8.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xB37A5AF8))
+                    .padding(horizontal = 7.dp, vertical = 3.dp),
+            ) {
+                Text(
+                    text = "PIXIV",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    letterSpacing = 0.5.sp,
+                )
+            }
+        }
         if (wallpaper.purity == "sketchy" || wallpaper.purity == "nsfw") {
             PurityBadge(
-                text = if (wallpaper.purity == "nsfw") "NSFW" else "SKETCHY",
+                text = wallpaper.purityBadgeText,
                 purity = wallpaper.purity,
                 modifier = Modifier
                     .align(Alignment.TopStart)

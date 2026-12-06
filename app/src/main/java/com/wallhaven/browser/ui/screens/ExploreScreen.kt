@@ -27,10 +27,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wallhaven.browser.data.LocalStore
+import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.GlassIconButton
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.PillChip
+import com.wallhaven.browser.ui.components.SourceSwitch
 import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.vm.FeedKind
 import com.wallhaven.browser.ui.vm.FeedViewModel
@@ -40,9 +43,20 @@ import com.wallhaven.browser.util.DeviceProfile
 @Composable
 fun ExploreScreen(
     library: LibraryViewModel,
-    onOpenWallpaper: (String) -> Unit,
+    source: String,
+    onSourceChange: (String) -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (source == SOURCE_PIXIV) {
+        PixivExploreScreen(
+            library = library,
+            onSourceChange = onSourceChange,
+            onOpenWallpaper = onOpenWallpaper,
+            modifier = modifier,
+        )
+        return
+    }
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val configuration = LocalConfiguration.current
@@ -83,7 +97,9 @@ fun ExploreScreen(
                 )
             },
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
+        SourceSwitch(source = source, onSourceChange = onSourceChange)
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -111,7 +127,7 @@ fun ExploreScreen(
             isLoading = vm.isLoading,
             error = vm.error,
             favoriteIds = library.favoriteIds,
-            onItemClick = { onOpenWallpaper(it.id) },
+            onItemClick = { onOpenWallpaper(it) },
             onToggleFavorite = { library.toggleFavorite(it) },
             onRetry = { vm.retry() },
             onLoadMore = { vm.loadMore() },

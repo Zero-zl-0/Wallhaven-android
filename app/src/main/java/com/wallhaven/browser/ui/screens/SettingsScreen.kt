@@ -61,6 +61,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.imageLoader
 import com.wallhaven.browser.data.LocalStore
+import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.UpdateChecker
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.ListDivider
@@ -86,6 +87,7 @@ private const val AUTHOR_GITHUB = "https://github.com/Zero-zl-0"
 fun SettingsScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
+    source: String,
     onOpenHistory: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -161,6 +163,44 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        SectionCaption("图片源")
+        ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+            ListRow(
+                title = "当前分区",
+                subtitle = if (source == SOURCE_PIXIV) {
+                    "榜单 / 搜索页显示 pixiv 的排行榜与搜索"
+                } else {
+                    "榜单 / 搜索页显示 wallhaven 的壁纸"
+                },
+                value = if (source == SOURCE_PIXIV) "Pixiv" else "Wallhaven",
+                icon = Icons.Filled.Image,
+                iconTint = Pal.Accent,
+            )
+            ListDivider(startPadding = 59.dp)
+            InfoRow(
+                icon = Icons.Filled.Wifi,
+                tint = Pal.Green,
+                title = "Wallhaven",
+                body = "wallhaven.cc 公开 API v1：榜单、搜索、详情。需要手机网络能访问 wallhaven.cc。",
+            )
+            ListDivider()
+            InfoRow(
+                icon = Icons.Filled.Wifi,
+                tint = Pal.Purple,
+                title = "Pixiv",
+                body = "pixiv.net 网页公共接口：日/周/月/新人/原创榜、标签搜索、多图作品逐个看、下载原图。未登录只能看全年龄内容。需要手机网络能访问 pixiv.net。",
+            )
+            ListDivider()
+            ListRow(
+                title = "打开 pixiv.net 官网",
+                icon = Icons.Filled.OpenInNew,
+                iconTint = Pal.Purple,
+                showChevron = true,
+                onClick = { openUrl(context, "https://www.pixiv.net") },
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
         SectionCaption("显示")
         ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
             ListRow(
@@ -214,8 +254,8 @@ fun SettingsScreen(
             )
             ListDivider(startPadding = 59.dp)
             ListRow(
-                title = "已下载壁纸",
-                subtitle = "相册 / Pictures / Wallhaven，可查看和删除",
+                title = "已下载图片",
+                subtitle = "相册 / Pictures / Wallhaven 与 Pictures / Pixiv，可查看和删除",
                 icon = Icons.Filled.Image,
                 iconTint = Pal.Accent,
                 showChevron = true,
@@ -244,7 +284,7 @@ fun SettingsScreen(
         ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
             ListRow(
                 title = "下载保存位置",
-                subtitle = "手机相册 / Pictures / Wallhaven",
+                subtitle = "相册 / Pictures / Wallhaven（墙纸）、Pictures / Pixiv（插画）",
                 icon = Icons.Filled.Folder,
                 iconTint = Pal.Accent,
             )
@@ -330,21 +370,21 @@ fun SettingsScreen(
                 icon = Icons.Filled.Wifi,
                 tint = Pal.Accent,
                 title = "网络",
-                body = "本 App 直连 wallhaven.cc 的公开接口。如果一直提示连不上，请先在手机上打开 VPN 或代理，再点榜单右上角的刷新按钮。",
+                body = "本 App 直连 wallhaven.cc 与 pixiv.net 的公开接口，不经过任何中转服务器。如果一直提示连不上，请先在手机上打开 VPN 或代理，再点页面右上角的刷新按钮。",
             )
             ListDivider()
             InfoRow(
                 icon = Icons.Filled.Info,
                 tint = Pal.LabelSecondary,
                 title = "内容与版权",
-                body = "个人使用的第三方客户端，与 wallhaven.cc 官方无关。壁纸版权归原作者，下载后请仅作个人桌面使用。",
+                body = "个人使用的第三方客户端，与 wallhaven.cc、pixiv 官方无关。图片版权归原作者，下载后请仅作个人欣赏 / 桌面使用，不要商用或二次传播。",
             )
             ListDivider()
             InfoRow(
                 icon = Icons.Filled.Info,
                 tint = Pal.LabelSecondary,
                 title = "版本",
-                body = "Wallhaven 壁纸 v${updateVm.currentVersion}\n作者：Zero-zl-0（github.com/Zero-zl-0）\n数据来源：wallhaven.cc 公开 API v1\n收藏与历史保存在本机，卸载即删除。",
+                body = "Wallhaven & Pixiv 图片浏览器 v${updateVm.currentVersion}\n作者：Zero-zl-0（github.com/Zero-zl-0）\n数据来源：wallhaven.cc API v1、pixiv.net 公开接口\n收藏与历史保存在本机，卸载即删除。",
             )
             ListDivider()
             ListRow(
@@ -412,8 +452,8 @@ fun SettingsScreen(
                         "图片：Coil 2\n" +
                         "JSON：kotlinx.serialization\n" +
                         "毛玻璃：Haze\n\n" +
-                        "数据来源：wallhaven.cc 公开 API v1。\n" +
-                        "壁纸与标签版权归 wallhaven.cc 及原作者，本 App 仅作个人浏览使用。",
+                        "数据来源：wallhaven.cc 公开 API v1、pixiv.net 公开接口。\n" +
+                        "图片与标签版权归原作者，本 App 仅作个人浏览使用。",
                     style = MaterialTheme.typography.bodySmall,
                     color = Pal.LabelSecondary,
                 )

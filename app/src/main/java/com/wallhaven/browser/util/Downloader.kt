@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
+import com.wallhaven.browser.data.PixivApi
 import com.wallhaven.browser.data.Wallpaper
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -17,24 +18,44 @@ data class DownloadProgress(val status: DownloadStatus, val fraction: Float)
 
 object Downloader {
 
-    /** 交给系统下载管理器，进度在通知栏里显示，文件落在 相册/Pictures/Wallhaven/ 下。 */
-    fun enqueue(context: Context, wallpaper: Wallpaper): Long? {
-        if (wallpaper.path.isBlank()) {
+    private const val PIXIV_REFERER = "https://www.pixiv.net/"
+
+    /**
+     * 交给系统下载管理器，进度在通知栏里显示。
+     * wallhaven 落在 相册/Pictures/Wallhaven/，pixiv 落在 相册/Pictures/Pixiv/。
+     * pixiv 的原图（i.pximg.net）必须带 Referer，否则会被 403。
+     */
+    fun enqueue(
+        context: Context,
+        wallpaper: Wallpaper,
+        page: Int = 0,
+        urlOverride: String = "",
+    ): Long? {
+        val url = urlOverride.ifBlank { wallpaper.pageOriginalUrl(page) }
+        if (url.isBlank()) {
             Toast.makeText(context, "这张图的下载地址是空的", Toast.LENGTH_SHORT).show()
             return null
         }
-        val name = wallpaper.fileName
-        val request = DownloadManager.Request(Uri.parse(wallpaper.path))
+        val name = wallpaper.fileNameFor(page)
+        val folder = if (wallpaper.isPixiv) "Pixiv" else "Wallhaven"
+        val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(name)
-            .setDescription("来自 wallhaven.cc 的壁纸")
+            .setDescription(if (wallpaper.isPixiv) "来自 pixiv.net 的插画" else "来自 wallhaven.cc 的壁纸")
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_PICTURES, "Wallhaven/$name")
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_PICTURES, "$folder/$name")
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
+        if (wallpaper.isPixiv) {
+            request.addRequestHeader("Referer", PIXIV_REFERER)
+            request.addRequestHeader("User-Agent", PixivApi.USER_AGENT)
+        }
         return try {
             val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             val id = manager.enqueue(request)
-            AppLog.info("Download", "开始下载 $name ← ${wallpaper.path.take(160)}")
+            AppLog.info(
+                "Download",
+                "开始下载 $folder/$name ← ${url.take(160)}",
+            )
             id
         } catch (e: Exception) {
             AppLog.error("Download", "下载失败 $name：${e.javaClass.simpleName}: ${e.message}")
