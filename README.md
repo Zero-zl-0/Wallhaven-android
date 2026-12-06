@@ -275,7 +275,7 @@ C:\gradle-8.14.3\bin\gradle.bat -p D:\projects\wallhavenTools :app:assembleRelea
 签名信息放在 `keystore/keystore.properties`，整个 `keystore/` 目录已写进 `.gitignore`，**不会上传到仓库**。格式：
 
 ```properties
-storeFile=../keystore/wallhaven.jks
+storeFile=keystore/wallhaven.jks
 storePassword=你的密码
 keyAlias=wallhaven
 keyPassword=你的密码

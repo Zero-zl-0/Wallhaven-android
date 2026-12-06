@@ -50,7 +50,7 @@ jobs:
           mkdir -p keystore
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > keystore/release.jks
           cat > keystore/keystore.properties <<EOF
-          storeFile=../keystore/release.jks
+          storeFile=keystore/release.jks
           storePassword=$KEYSTORE_PASSWORD
           keyAlias=$KEY_ALIAS
           keyPassword=$KEY_PASSWORD
