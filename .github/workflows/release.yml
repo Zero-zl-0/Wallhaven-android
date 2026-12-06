@@ -75,8 +75,11 @@ jobs:
           chmod +x gradlew
           set -o pipefail
           if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace > build.log 2>&1; then
-            echo "::error::Gradle 构建失败，下面是日志末尾："
-            tail -30 build.log | while IFS= read -r line; do
+            echo "::error::Gradle 构建失败"
+            awk '/What went wrong/{f=1;n=0} f&&n<12{print;n++}' build.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            grep -a "Caused by:" build.log | head -3 | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit 1
