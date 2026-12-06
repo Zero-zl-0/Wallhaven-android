@@ -77,6 +77,7 @@ import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.ui.vm.SearchViewModel
 import com.wallhaven.browser.util.DeviceProfile
 
@@ -149,8 +150,10 @@ private val colorPalette = listOf(
 fun SearchScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
+    pixivAccount: PixivAccountViewModel,
     source: String,
     onSourceChange: (String) -> Unit,
+    onOpenPixivLogin: () -> Unit,
     onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
@@ -158,7 +161,9 @@ fun SearchScreen(
     if (source == SOURCE_PIXIV) {
         PixivSearchScreen(
             library = library,
+            pixivAccount = pixivAccount,
             onSourceChange = onSourceChange,
+            onOpenPixivLogin = onOpenPixivLogin,
             onOpenWallpaper = onOpenWallpaper,
             modifier = modifier,
             initialQuery = initialQuery,

@@ -85,6 +85,13 @@ class LocalStore(context: Context) {
             prefs.edit().putString(KEY_IMAGE_SOURCE, value).apply()
         }
 
+    /** pixiv 搜索是否只看 R-18（需要登录，退出登录后会被关掉）。 */
+    var pixivSearchR18: Boolean
+        get() = prefs.getBoolean(KEY_PIXIV_R18, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PIXIV_R18, value).apply()
+        }
+
     /** 首页是否优先展示适配本机比例的壁纸（默认开）。 */
     var matchDeviceRatio: Boolean
         get() = prefs.getBoolean(KEY_MATCH_DEVICE, true)
@@ -124,6 +131,7 @@ class LocalStore(context: Context) {
         const val KEY_SEARCH_HISTORY = "search_history"
         const val KEY_PIXIV_SEARCH_HISTORY = "pixiv_search_history"
         const val KEY_IMAGE_SOURCE = "image_source"
+        const val KEY_PIXIV_R18 = "pixiv_search_r18"
         const val MAX_HISTORY = 200
         const val MAX_SEARCH_HISTORY = 12
     }

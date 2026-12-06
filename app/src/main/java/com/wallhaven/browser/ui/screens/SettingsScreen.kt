@@ -74,6 +74,7 @@ import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.ui.vm.UpdateViewModel
 import com.wallhaven.browser.util.ApkInstaller
 import com.wallhaven.browser.util.AppLog
@@ -87,16 +88,19 @@ private const val AUTHOR_GITHUB = "https://github.com/Zero-zl-0"
 fun SettingsScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
+    pixivAccount: PixivAccountViewModel,
     source: String,
     onOpenHistory: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLogin: () -> Unit,
+    onOpenPixivLogin: () -> Unit,
     onOpenDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var confirmLogout by remember { mutableStateOf(false) }
+    var confirmPixivLogout by remember { mutableStateOf(false) }
     var showCredits by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
 
@@ -128,7 +132,7 @@ fun SettingsScreen(
         LargeTitleHeader(title = "设置", subtitle = "所有数据都留在本机，不收集、不上传")
         Spacer(Modifier.height(14.dp))
 
-        SectionCaption("账号")
+        SectionCaption("Wallhaven 账号")
         ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
             if (account.loggedIn) {
                 ListRow(
@@ -163,6 +167,46 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        SectionCaption("Pixiv 账号")
+        ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+            if (pixivAccount.loggedIn) {
+                ListRow(
+                    title = "已登录 pixiv",
+                    subtitle = buildString {
+                        if (pixivAccount.followingCount > 0 || pixivAccount.followerCount > 0) {
+                            append("关注 ${pixivAccount.followingCount} · 粉丝 ${pixivAccount.followerCount} · ")
+                        }
+                        append("可看 R-18、关注新作、读写 P 站收藏")
+                    },
+                    value = if (pixivAccount.userName.isBlank()) {
+                        "已登录"
+                    } else {
+                        "@${pixivAccount.userName}"
+                    },
+                    icon = Icons.Filled.Person,
+                    iconTint = Pal.Purple,
+                )
+                ListDivider(startPadding = 59.dp)
+                ListRow(
+                    title = "退出 pixiv 登录",
+                    subtitle = "只清除本机会话，不影响 pixiv 网站上的收藏和关注",
+                    icon = Icons.Filled.PowerSettingsNew,
+                    iconTint = Pal.Pink,
+                    onClick = { confirmPixivLogout = true },
+                )
+            } else {
+                ListRow(
+                    title = "登录 pixiv 账号",
+                    subtitle = "登录后可看 R-18、关注新作、读取和添加 P 站收藏",
+                    icon = Icons.Filled.Person,
+                    iconTint = Pal.Purple,
+                    showChevron = true,
+                    onClick = onOpenPixivLogin,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
         SectionCaption("图片源")
         ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
             ListRow(
@@ -188,7 +232,7 @@ fun SettingsScreen(
                 icon = Icons.Filled.Wifi,
                 tint = Pal.Purple,
                 title = "Pixiv",
-                body = "pixiv.net 网页公共接口：日/周/月/新人/原创榜、标签搜索、多图作品逐个看、下载原图。未登录只能看全年龄内容。需要手机网络能访问 pixiv.net。",
+                body = "pixiv.net 网页公共接口：日/周/月/新人/原创榜、标签搜索、多图作品逐个看、下载原图。登录后还能看 R-18（含 R-18 日/周榜）、关注新作、读写 P 站收藏；未登录只能看全年龄内容。需要手机网络能访问 pixiv.net。",
             )
             ListDivider()
             ListRow(
@@ -486,6 +530,32 @@ fun SettingsScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmLogout = false }) {
+                    Text("取消", color = Pal.LabelSecondary)
+                }
+            },
+        )
+    }
+
+    if (confirmPixivLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmPixivLogout = false },
+            containerColor = Pal.SurfaceAlt,
+            titleContentColor = Pal.Label,
+            textContentColor = Pal.LabelSecondary,
+            title = { Text("退出 pixiv 登录？") },
+            text = { Text("会清除本机保存的 pixiv 会话 Cookie，网站上的收藏和关注都不受影响。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmPixivLogout = false
+                        pixivAccount.logout()
+                    },
+                ) {
+                    Text("退出", color = Pal.Pink, fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmPixivLogout = false }) {
                     Text("取消", color = Pal.LabelSecondary)
                 }
             },

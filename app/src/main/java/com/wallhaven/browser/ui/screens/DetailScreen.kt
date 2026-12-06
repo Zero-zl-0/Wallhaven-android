@@ -103,6 +103,7 @@ import com.wallhaven.browser.ui.components.rememberHaptics
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.DetailViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.util.Downloader
 import com.wallhaven.browser.util.DownloadRegistry
 import com.wallhaven.browser.util.DownloadStatus
@@ -117,11 +118,13 @@ fun DetailScreen(
     source: String,
     itemId: String,
     library: LibraryViewModel,
+    pixivAccount: PixivAccountViewModel,
     apiKey: String,
     onBack: () -> Unit,
     onOpenTag: (String, String) -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenSimilar: (String) -> Unit,
+    onOpenPixivLogin: () -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
@@ -137,6 +140,7 @@ fun DetailScreen(
     var scale by remember(itemKey) { mutableFloatStateOf(1f) }
     var offset by remember(itemKey) { mutableStateOf(Offset.Zero) }
     var pageIndex by remember(itemKey) { mutableIntStateOf(0) }
+    var bookmarked by remember(itemKey) { mutableStateOf(false) }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var downloadState by remember(itemKey) { mutableStateOf(DownloadUi.IDLE) }
     var downloadProgress by remember(itemKey) { mutableFloatStateOf(0f) }
@@ -269,6 +273,7 @@ fun DetailScreen(
 
     LaunchedEffect(item?.uid) {
         item?.let {
+            bookmarked = it.bookmarked
             library.recordHistory(it)
             library.updateStoredFavorite(it)
         }
@@ -519,6 +524,38 @@ fun DetailScreen(
                             item?.let { shareWallpaper(context, it) }
                         },
                     )
+                    if (item != null && item.isPixiv) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    when {
+                                        !pixivAccount.loggedIn -> "登录 pixiv 后可收藏"
+                                        bookmarked -> "已在 pixiv 收藏"
+                                        else -> "收藏到 pixiv"
+                                    },
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                when {
+                                    !pixivAccount.loggedIn -> onOpenPixivLogin()
+                                    bookmarked -> Toast.makeText(
+                                        context,
+                                        "这个作品已经在 pixiv 收藏里了",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                    else -> pixivAccount.addBookmark(item) { ok ->
+                                        bookmarked = ok
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "已收藏到 pixiv" else "收藏失败，详情看运行日志",
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                }
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(if (showOriginal) "改看压缩预览图" else "加载原始大图") },
                         onClick = {
@@ -599,6 +636,7 @@ fun DetailScreen(
                                         if (wallpaper.hasPages) append(" · 第 ${pageIndex + 1} / ${wallpaper.pageCount} 页")
                                         if (wallpaper.aiType > 0) append(" · AI")
                                         if (wallpaper.authorName.isNotBlank()) append(" · ${wallpaper.authorName}")
+                                        if (bookmarked) append(" · P站已收藏")
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Pal.LabelSecondary,

@@ -56,11 +56,13 @@ import com.wallhaven.browser.ui.screens.FavoritesScreen
 import com.wallhaven.browser.ui.screens.HistoryScreen
 import com.wallhaven.browser.ui.screens.LoginScreen
 import com.wallhaven.browser.ui.screens.LogScreen
+import com.wallhaven.browser.ui.screens.PixivLoginScreen
 import com.wallhaven.browser.ui.screens.SearchScreen
 import com.wallhaven.browser.ui.screens.SettingsScreen
 import com.wallhaven.browser.ui.screens.SimilarScreen
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 
@@ -72,6 +74,7 @@ private const val ROUTE_HISTORY = "history"
 private const val ROUTE_LOGS = "logs"
 private const val ROUTE_DOWNLOADS = "downloads"
 private const val ROUTE_LOGIN = "login"
+private const val ROUTE_PIXIV_LOGIN = "pixiv-login"
 private const val ROUTE_DETAIL = "detail"
 
 @Composable
@@ -80,6 +83,7 @@ fun WallhavenApp() {
     val app = context.applicationContext as Application
     val library: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
     val account: AccountViewModel = viewModel(factory = AccountViewModel.factory(app))
+    val pixivAccount: PixivAccountViewModel = viewModel(factory = PixivAccountViewModel.factory(app))
     val previews = remember(app) { PreviewSettings(LocalStore(app)) }
     val store = remember(app) { LocalStore(app) }
     val navController = rememberNavController()
@@ -127,8 +131,10 @@ fun WallhavenApp() {
                 composable(ROUTE_EXPLORE) {
                     ExploreScreen(
                         library = library,
+                        pixivAccount = pixivAccount,
                         source = source,
                         onSourceChange = { changeSource(it) },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                         onOpenWallpaper = openItem,
                     )
                 }
@@ -136,8 +142,10 @@ fun WallhavenApp() {
                     SearchScreen(
                         library = library,
                         account = account,
+                        pixivAccount = pixivAccount,
                         source = source,
                         onSourceChange = { changeSource(it) },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                         onOpenWallpaper = openItem,
                     )
                 }
@@ -153,8 +161,10 @@ fun WallhavenApp() {
                     SearchScreen(
                         library = library,
                         account = account,
+                        pixivAccount = pixivAccount,
                         source = source,
                         onSourceChange = { changeSource(it) },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                         onOpenWallpaper = openItem,
                         initialQuery = entry.arguments?.getString("q").orEmpty(),
                     )
@@ -163,22 +173,26 @@ fun WallhavenApp() {
                     FavoritesScreen(
                         library = library,
                         account = account,
+                        pixivAccount = pixivAccount,
                         onOpenWallpaper = openItem,
                         onOpenTag = { tag ->
                             changeSource(SOURCE_WALLHAVEN)
                             navController.navigate("search?q=" + Uri.encode("+$tag"))
                         },
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                     )
                 }
                 composable(ROUTE_SETTINGS) {
                     SettingsScreen(
                         library = library,
                         account = account,
+                        pixivAccount = pixivAccount,
                         source = source,
                         onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                         onOpenLogs = { navController.navigate(ROUTE_LOGS) },
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                         onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                     )
                 }
@@ -188,6 +202,12 @@ fun WallhavenApp() {
                 composable(ROUTE_LOGIN) {
                     LoginScreen(
                         account = account,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(ROUTE_PIXIV_LOGIN) {
+                    PixivLoginScreen(
+                        account = pixivAccount,
                         onBack = { navController.popBackStack() },
                     )
                 }
@@ -230,6 +250,7 @@ fun WallhavenApp() {
                         source = itemSource,
                         itemId = entry.arguments?.getString("id").orEmpty(),
                         library = library,
+                        pixivAccount = pixivAccount,
                         apiKey = account.apiKey,
                         onBack = { navController.popBackStack() },
                         onOpenTag = { tagSource, tag ->
@@ -243,6 +264,7 @@ fun WallhavenApp() {
                         },
                         onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                         onOpenSimilar = { id -> navController.navigate("similar/$id") },
+                        onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                     )
                 }
             }

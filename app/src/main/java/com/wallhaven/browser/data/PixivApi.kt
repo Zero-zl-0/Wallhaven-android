@@ -10,10 +10,14 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -97,7 +101,12 @@ object PixivApi {
      * 注意原创榜必须用 `content=all`（`content=illust` 会 404）。
      * 未登录时 pixiv 会把 R-18 作品标成 is_masked，这里直接过滤掉。
      */
-    suspend fun ranking(mode: String, page: Int, content: String = "illust"): SearchResponse =
+    suspend fun ranking(
+        mode: String,
+        page: Int,
+        content: String = "illust",
+        includeR18: Boolean = false,
+    ): SearchResponse =
         withContext(Dispatchers.IO) {
             val url = "$BASE/ranking.php".toHttpUrl().newBuilder()
                 .addQueryParameter("mode", mode)
@@ -110,7 +119,7 @@ object PixivApi {
             val contents = root["contents"].asArray().orEmpty()
             val items = contents.mapNotNull { element ->
                 element.asObject()?.let(::parseRankingItem)
-            }.filterNot { it.isRestricted }
+            }.filterNot { !includeR18 && it.isRestricted }
             val rankTotal = root["rank_total"].int().takeIf { it > 0 } ?: (page * RANK_PAGE_SIZE)
             val lastPage = ((rankTotal + RANK_PAGE_SIZE - 1) / RANK_PAGE_SIZE).coerceAtLeast(1)
             AppLog.debug("Pixiv", "榜单 $mode 第 $page 页：原始 ${contents.size} 张，可用 ${items.size} 张")
@@ -127,12 +136,13 @@ object PixivApi {
 
     /**
      * 关键词 / 标签搜索。[order] 支持 date_d（最新）、date（最旧）、popular_d（热门）。
-     * 未登录时只会返回全年龄作品。
+     * [r18] 需要登录 pixiv 且账号设置允许 R-18，否则 pixiv 会返回错误。
      */
     suspend fun search(
         word: String,
         order: String = "date_d",
         page: Int = 1,
+        r18: Boolean = false,
     ): PixivSearchResult = withContext(Dispatchers.IO) {
         val keyword = word.trim()
         if (keyword.isBlank()) return@withContext PixivSearchResult()
@@ -140,7 +150,7 @@ object PixivApi {
             .addPathSegment(keyword)
             .addQueryParameter("word", keyword)
             .addQueryParameter("order", order)
-            .addQueryParameter("mode", "all")
+            .addQueryParameter("mode", if (r18) "r18" else "all")
             .addQueryParameter("p", page.toString())
             .addQueryParameter("s_mode", "s_tag_full")
             .addQueryParameter("type", "all")
@@ -158,7 +168,7 @@ object PixivApi {
         }
         val items = illustManga["data"].asArray().orEmpty().mapNotNull { element ->
             element.asObject()?.let { parseSearchItem(it, translations) }
-        }.filterNot { it.isRestricted }
+        }.filterNot { !r18 && it.isRestricted }
 
         // relatedTags 是 pixiv 推荐的关联标签，带中文翻译时显示中文
         val related = body["relatedTags"].asArray().orEmpty()
@@ -217,6 +227,82 @@ object PixivApi {
         fetchPages(id)
     }
 
+    /** 登录后：关注画师的新作，按页加载。 */
+    suspend fun following(page: Int = 1, r18: Boolean = false): SearchResponse =
+        withContext(Dispatchers.IO) {
+            val url = "$BASE/ajax/follow_latest/illust".toHttpUrl().newBuilder()
+                .addQueryParameter("mode", if (r18) "r18" else "all")
+                .addQueryParameter("p", page.toString())
+                .addQueryParameter("lang", "zh")
+                .build()
+            val root = fetch(url).asObject() ?: throw PixivApiException(200, "关注列表返回格式异常")
+            val body = root["body"].asObject() ?: JsonObject(emptyMap())
+            val pageData = body["page"].asObject()
+            val items = body["thumbnails"].asObject()?.get("illust").asArray().orEmpty()
+                .mapNotNull { element -> element.asObject()?.let { parseSearchItem(it, emptyMap()) } }
+                .filterNot { !r18 && it.isRestricted }
+            val isLast = pageData?.get("isLastPage").bool() ?: items.isEmpty()
+            AppLog.debug("Pixiv", "关注新作第 $page 页：${items.size} 张，isLast=$isLast")
+            SearchResponse(
+                data = items,
+                meta = Meta(
+                    currentPage = page,
+                    lastPage = if (isLast) page else page + 1,
+                    perPage = items.size.coerceAtLeast(1),
+                    total = 0,
+                ),
+            )
+        }
+
+    /** 登录后：账号的 P 站收藏（按 offset 翻页，本 App 每页 48 张）。 */
+    suspend fun bookmarks(
+        userId: String,
+        offset: Int = 0,
+        limit: Int = 48,
+    ): SearchResponse = withContext(Dispatchers.IO) {
+        if (userId.isBlank()) throw PixivApiException(401, "还没有登录 pixiv")
+        val pageSize = limit.coerceAtLeast(1)
+        val url = "$BASE/ajax/user/$userId/illusts/bookmarks".toHttpUrl().newBuilder()
+            .addQueryParameter("tag", "")
+            .addQueryParameter("offset", offset.toString())
+            .addQueryParameter("limit", pageSize.toString())
+            .addQueryParameter("rest", "show")
+            .addQueryParameter("lang", "zh")
+            .build()
+        val root = fetch(url).asObject() ?: throw PixivApiException(200, "收藏返回格式异常")
+        val body = root["body"].asObject() ?: JsonObject(emptyMap())
+        val items = body["works"].asArray().orEmpty().mapNotNull { element ->
+            element.asObject()?.let { parseSearchItem(it, emptyMap()) }
+        }
+        val total = body["total"].int()
+        val page = offset / pageSize + 1
+        val lastPage = ((total + pageSize - 1) / pageSize).coerceAtLeast(1)
+        AppLog.debug("Pixiv", "P 站收藏 offset=$offset：${items.size} 张 / 共 $total")
+        SearchResponse(
+            data = items,
+            meta = Meta(currentPage = page, lastPage = lastPage, perPage = pageSize, total = total),
+        )
+    }
+
+    /** 登录后：把作品加入 P 站收藏（公开收藏）。 */
+    suspend fun addBookmark(illustId: String, privateBookmark: Boolean = false): Boolean =
+        withContext(Dispatchers.IO) {
+            val payload = buildJsonObject {
+                put("illust_id", illustId)
+                put("restrict", if (privateBookmark) 1 else 0)
+                put("comment", "")
+                put("tags", JsonArray(emptyList()))
+            }
+            try {
+                postJson("/ajax/illusts/bookmarks/add", payload)
+                AppLog.info("Pixiv", "已把 $illustId 加入 P 站收藏")
+                true
+            } catch (e: Exception) {
+                AppLog.error("Pixiv", "收藏 $illustId 失败：${e.pixivFriendlyMessage()}", e)
+                false
+            }
+        }
+
     // ------------------------------------------------------------------
     // 解析
     // ------------------------------------------------------------------
@@ -274,7 +360,7 @@ object PixivApi {
             illustType = obj["illust_type"].str().toIntOrNull() ?: 0,
             rank = obj["rank"].int(),
             isMasked = masked,
-            xRestrict = if (masked) 1 else 0,
+            xRestrict = if (sexual > 0) 1 else 0,
         )
     }
 
@@ -285,6 +371,7 @@ object PixivApi {
         val regular = masterUrlFromThumb(thumb)
         val xRestrict = obj["xRestrict"].int()
         val masked = obj["isMasked"].bool()
+        val bookmark = obj["bookmarkData"].asObject()
         val tags = obj["tags"].asArray().orEmpty()
             .mapNotNull { it.str().takeIf { name -> name.isNotBlank() } }
         return ImageItem(
@@ -308,6 +395,9 @@ object PixivApi {
             illustType = obj["illustType"].int(),
             isMasked = masked,
             xRestrict = xRestrict,
+            bookmarked = bookmark != null,
+            bookmarkId = bookmark?.get("id").str().orEmpty(),
+            bookmarkPrivate = bookmark?.get("private").bool() ?: false,
         )
     }
 
@@ -330,6 +420,7 @@ object PixivApi {
             )
         }
         val xRestrict = body["xRestrict"].int()
+        val bookmark = body["bookmarkData"].asObject()
         return ImageItem(
             source = SOURCE_PIXIV,
             id = id,
@@ -356,6 +447,9 @@ object PixivApi {
             xRestrict = xRestrict,
             aiType = body["aiType"].int(),
             isMasked = body["isMasked"].bool(),
+            bookmarked = bookmark != null,
+            bookmarkId = bookmark?.get("id").str().orEmpty(),
+            bookmarkPrivate = bookmark?.get("private").bool() ?: false,
         )
     }
 
@@ -392,16 +486,41 @@ object PixivApi {
     // ------------------------------------------------------------------
 
     private fun fetch(url: HttpUrl): JsonElement {
-        val request = Request.Builder()
+        val builder = Request.Builder()
             .url(url)
             .header("User-Agent", USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
             .header("Accept-Language", "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7")
             .header("Referer", "$BASE/")
-            .build()
-        val startedAt = System.currentTimeMillis()
+        if (PixivAuth.cookies.isNotBlank()) builder.header("Cookie", PixivAuth.cookies)
         val shortUrl = url.toString().removePrefix(BASE).take(220)
         AppLog.debug("Pixiv", "GET $shortUrl")
+        return execute(builder.get().build(), "GET $shortUrl")
+    }
+
+    /**
+     * 写操作（P 站收藏等）要带 CSRF token 和用户 ID，pixiv 前端也是这么发的。
+     * 见 https://github.com/daydreamer-json/pixiv-ajax-api-docs 的 Add artwork to bookmarks。
+     */
+    private fun postJson(path: String, payload: JsonObject): JsonElement {
+        val builder = Request.Builder()
+            .url("$BASE$path")
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7")
+            .header("Referer", "$BASE/")
+            .header("Content-Type", "application/json")
+        if (PixivAuth.cookies.isNotBlank()) builder.header("Cookie", PixivAuth.cookies)
+        if (PixivAuth.csrfToken.isNotBlank()) builder.header("x-csrf-token", PixivAuth.csrfToken)
+        if (PixivAuth.userId.isNotBlank()) builder.header("x-user-id", PixivAuth.userId)
+        val body = payload.toString().toRequestBody("application/json".toMediaType())
+        val shortUrl = path.take(220)
+        AppLog.debug("Pixiv", "POST $shortUrl")
+        return execute(builder.post(body).build(), "POST $shortUrl")
+    }
+
+    private fun execute(request: Request, label: String): JsonElement {
+        val startedAt = System.currentTimeMillis()
         try {
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
@@ -410,17 +529,17 @@ object PixivApi {
                     val serverMessage = runCatching {
                         json.parseToJsonElement(body).asObject()?.get("message").str()
                     }.getOrNull().orEmpty()
-                    AppLog.error("Pixiv", "GET $shortUrl → HTTP ${response.code} $serverMessage (${elapsed}ms)")
+                    AppLog.error("Pixiv", "$label → HTTP ${response.code} $serverMessage (${elapsed}ms)")
                     throw PixivApiException(response.code, serverMessage.ifBlank { "HTTP ${response.code}" })
                 }
                 if (body.isBlank()) {
-                    AppLog.error("Pixiv", "空响应：$shortUrl")
+                    AppLog.error("Pixiv", "空响应：$label")
                     throw IOException("pixiv 返回了空内容")
                 }
                 val root = runCatching { json.parseToJsonElement(body) }.getOrElse {
                     AppLog.error(
                         "Pixiv",
-                        "GET $shortUrl 返回的不是 JSON（HTTP ${response.code}, " +
+                        "$label 返回的不是 JSON（HTTP ${response.code}, " +
                             "${response.header("Content-Type").orEmpty()}, ${body.take(160)}）",
                     )
                     throw PixivApiException(response.code, "pixiv 返回内容异常（可能被网络拦截）")
@@ -428,17 +547,17 @@ object PixivApi {
                 val obj = root.asObject()
                 if (obj?.get("error").bool() == true) {
                     val message = obj?.get("message").str()
-                    AppLog.error("Pixiv", "GET $shortUrl 接口报错：$message")
+                    AppLog.error("Pixiv", "$label 接口报错：$message")
                     throw PixivApiException(response.code, message.ifBlank { "pixiv 接口返回错误" })
                 }
-                AppLog.debug("Pixiv", "GET $shortUrl → ${response.code} (${elapsed}ms)")
+                AppLog.debug("Pixiv", "$label → ${response.code} (${elapsed}ms)")
                 return root
             }
         } catch (e: PixivApiException) {
             throw e
         } catch (e: IOException) {
             if (e !is UnknownHostException && e !is SocketTimeoutException) {
-                AppLog.error("Pixiv", "GET $shortUrl 网络失败：${e.javaClass.simpleName}: ${e.message}")
+                AppLog.error("Pixiv", "$label 网络失败：${e.javaClass.simpleName}: ${e.message}")
             }
             throw e
         }

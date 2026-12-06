@@ -583,17 +583,27 @@ class SearchViewModel(
     }
 }
 
-enum class PixivRank(val title: String, val mode: String, val content: String = "illust") {
+enum class PixivRank(
+    val title: String,
+    val mode: String,
+    val content: String = "illust",
+    /** 需要登录 pixiv 才会显示/可用。 */
+    val requiresLogin: Boolean = false,
+    /** 这个榜单是 R-18 榜（不再过滤限制级内容）。 */
+    val r18: Boolean = false,
+) {
+    Following("关注", "following", requiresLogin = true),
     Daily("日榜", "daily"),
     Weekly("周榜", "weekly"),
     Monthly("月榜", "monthly"),
     Rookie("新人榜", "rookie"),
     Original("原创榜", "original", "all"),
+    DailyR18("R-18 日榜", "daily_r18", requiresLogin = true, r18 = true),
+    WeeklyR18("R-18 周榜", "weekly_r18", requiresLogin = true, r18 = true),
 }
 
 /**
- * pixiv 排行榜。不用登录也能读：日/周/月榜各 500 名（10 页 × 50），
- * R-18 作品会被 pixiv 打码，这里直接过滤掉。
+ * pixiv 分区顶部的内容源：登录后多出「关注」和两个 R-18 榜。
  */
 class PixivRankViewModel(
     app: Application,
@@ -608,7 +618,11 @@ class PixivRankViewModel(
     }
 
     override suspend fun fetchPage(page: Int, seed: String?): SearchResponse =
-        PixivApi.ranking(rank.mode, page, rank.content)
+        if (rank == PixivRank.Following) {
+            PixivApi.following(page)
+        } else {
+            PixivApi.ranking(rank.mode, page, rank.content, rank.r18)
+        }
 
     companion object {
         fun factory(app: Application, rank: PixivRank) = viewModelFactory {
@@ -635,6 +649,10 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
     var order by mutableStateOf("date_d")
         private set
 
+    /** 只搜 R-18（需要登录；pixiv 账号设置里也要允许 R-18）。 */
+    var r18 by mutableStateOf(store.pixivSearchR18)
+        private set
+
     var relatedTags by mutableStateOf<List<Pair<String, String>>>(emptyList())
         private set
 
@@ -651,7 +669,7 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
             if (page == 1) relatedTags = emptyList()
             return SearchResponse()
         }
-        val result = PixivApi.search(keyword, order, page)
+        val result = PixivApi.search(keyword, order, page, r18)
         if (page == 1) relatedTags = result.relatedTags
         return result.response
     }
@@ -673,6 +691,13 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
     fun updateOrder(value: String) {
         if (order == value) return
         order = value
+        if (query.isNotBlank()) refresh()
+    }
+
+    fun updateR18(value: Boolean) {
+        if (r18 == value) return
+        r18 = value
+        store.pixivSearchR18 = value
         if (query.isNotBlank()) refresh()
     }
 

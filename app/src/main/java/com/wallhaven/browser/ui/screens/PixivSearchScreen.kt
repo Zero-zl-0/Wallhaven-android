@@ -46,6 +46,7 @@ import com.wallhaven.browser.ui.components.SourceSwitch
 import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.ui.vm.PixivSearchViewModel
 
 private val pixivOrderOptions = listOf(
@@ -60,13 +61,16 @@ private val pixivOrderOptions = listOf(
 @Composable
 fun PixivSearchScreen(
     library: LibraryViewModel,
+    pixivAccount: PixivAccountViewModel,
     onSourceChange: (String) -> Unit,
+    onOpenPixivLogin: () -> Unit,
     onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
     initialQuery: String = "",
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
+    val loggedIn = pixivAccount.loggedIn
     val vm: PixivSearchViewModel = viewModel(
         key = "pixiv-search",
         factory = PixivSearchViewModel.factory(app),
@@ -74,6 +78,11 @@ fun PixivSearchScreen(
     val focusManager = LocalFocusManager.current
     var text by rememberSaveable { mutableStateOf(vm.query) }
     var initialQueryApplied by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(loggedIn) {
+        // 退出登录后自动关掉 R-18，避免一直报「需要登录」
+        if (!loggedIn && vm.r18) vm.updateR18(false)
+    }
 
     LaunchedEffect(initialQuery) {
         // 只处理一次：从详情页返回 / 来回切来源时不要重复提交，否则列表会被清空
@@ -175,6 +184,19 @@ fun PixivSearchScreen(
                     text = label,
                     selected = vm.order == key,
                     onClick = { vm.updateOrder(key) },
+                )
+            }
+            if (loggedIn) {
+                PillChip(
+                    text = "R-18",
+                    selected = vm.r18,
+                    onClick = { vm.updateR18(!vm.r18) },
+                )
+            } else {
+                PillChip(
+                    text = "登录看 R-18",
+                    selected = false,
+                    onClick = onOpenPixivLogin,
                 )
             }
             Text(

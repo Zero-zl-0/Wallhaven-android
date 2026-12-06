@@ -68,6 +68,7 @@ import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.GlassIconButton
 import com.wallhaven.browser.ui.components.IosButton
 import com.wallhaven.browser.ui.components.LargeTitleHeader
+import com.wallhaven.browser.ui.components.LoadingState
 import com.wallhaven.browser.ui.components.PillChip
 import com.wallhaven.browser.ui.components.iosClickable
 import com.wallhaven.browser.ui.components.pressScale
@@ -75,18 +76,23 @@ import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.util.formatDate
 
 @Composable
 fun FavoritesScreen(
     library: LibraryViewModel,
     account: AccountViewModel,
+    pixivAccount: PixivAccountViewModel,
     onOpenWallpaper: (Wallpaper) -> Unit,
     onOpenTag: (String) -> Unit,
     onOpenLogin: () -> Unit,
+    onOpenPixivLogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var showCloud by rememberSaveable { mutableStateOf(false) }
+    var tab by rememberSaveable { mutableStateOf("local") }
+    val showCloud = tab == "cloud"
+    val showPixiv = tab == "pixiv"
     var sourceFilter by rememberSaveable { mutableStateOf("all") }
     var deleteStep by remember { mutableIntStateOf(0) }
     var pendingUnfavorite by remember { mutableStateOf<Wallpaper?>(null) }
@@ -114,6 +120,14 @@ fun FavoritesScreen(
         }
     }
     val hiddenCloudCount = account.cloudFavorites.size - visibleCloud.size
+    val visiblePixivBookmarks = remember(pixivAccount.bookmarks, library.hideRestricted) {
+        if (library.hideRestricted) {
+            pixivAccount.bookmarks.filter { it.purity == "sfw" }
+        } else {
+            pixivAccount.bookmarks
+        }
+    }
+    val hiddenPixivCount = pixivAccount.bookmarks.size - visiblePixivBookmarks.size
 
     LaunchedEffect(Unit) {
         library.refreshFavoriteTags()
@@ -123,21 +137,36 @@ fun FavoritesScreen(
             account.refreshCloud()
         }
     }
+    LaunchedEffect(showPixiv, pixivAccount.loggedIn) {
+        if (showPixiv && pixivAccount.loggedIn &&
+            pixivAccount.bookmarks.isEmpty() && !pixivAccount.bookmarksLoading
+        ) {
+            pixivAccount.refreshBookmarks()
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
         LargeTitleHeader(
             title = "收藏",
-            subtitle = if (showCloud) {
-                if (account.loggedIn) {
+            subtitle = when {
+                showCloud -> if (account.loggedIn) {
                     val who = if (account.username.isBlank()) "账号" else "@${account.username}"
                     val hidden = if (hiddenCloudCount > 0) " · 已隐藏 $hiddenCloudCount 张限制级" else ""
                     "$who · ${visibleCloud.size} 张$hidden"
                 } else {
                     "登录后可读取 wallhaven 账号里的收藏"
                 }
-            } else {
-                val hidden = if (hiddenLocalCount > 0) " · 已隐藏 $hiddenLocalCount 张限制级" else ""
-                "wallhaven $wallhavenCount · pixiv $pixivCount · 只保存在这台手机上$hidden"
+                showPixiv -> if (pixivAccount.loggedIn) {
+                    val who = if (pixivAccount.userName.isBlank()) "pixiv 账号" else "@${pixivAccount.userName}"
+                    val hidden = if (hiddenPixivCount > 0) " · 已隐藏 $hiddenPixivCount 张限制级" else ""
+                    "$who · P 站收藏 ${pixivAccount.bookmarksTotal} 张$hidden"
+                } else {
+                    "登录后可读取 pixiv 账号的收藏"
+                }
+                else -> {
+                    val hidden = if (hiddenLocalCount > 0) " · 已隐藏 $hiddenLocalCount 张限制级" else ""
+                    "wallhaven $wallhavenCount · pixiv $pixivCount · 只保存在这台手机上$hidden"
+                }
             },
             actions = {
                 GlassIconButton(
@@ -146,8 +175,8 @@ fun FavoritesScreen(
                     onClick = { library.toggleHideRestricted() },
                 )
                 Spacer(Modifier.width(8.dp))
-                if (showCloud) {
-                    if (account.loggedIn) {
+                when {
+                    showCloud && account.loggedIn -> {
                         GlassIconButton(
                             icon = Icons.Filled.Refresh,
                             contentDescription = "刷新云端收藏",
@@ -160,12 +189,20 @@ fun FavoritesScreen(
                             onClick = { account.syncToCloud(library.favorites) },
                         )
                     }
-                } else if (library.favorites.isNotEmpty()) {
-                    GlassIconButton(
-                        icon = Icons.Filled.Delete,
-                        contentDescription = "清空收藏",
-                        onClick = { deleteStep = 1 },
-                    )
+                    showPixiv && pixivAccount.loggedIn -> {
+                        GlassIconButton(
+                            icon = Icons.Filled.Refresh,
+                            contentDescription = "刷新 P 站收藏",
+                            onClick = { pixivAccount.refreshBookmarks() },
+                        )
+                    }
+                    !showCloud && !showPixiv && library.favorites.isNotEmpty() -> {
+                        GlassIconButton(
+                            icon = Icons.Filled.Delete,
+                            contentDescription = "清空收藏",
+                            onClick = { deleteStep = 1 },
+                        )
+                    }
                 }
             },
         )
@@ -173,22 +210,28 @@ fun FavoritesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             PillChip(
                 text = "本地 ${library.favorites.size}",
-                selected = !showCloud,
-                onClick = { showCloud = false },
+                selected = !showCloud && !showPixiv,
+                onClick = { tab = "local" },
             )
             PillChip(
                 text = if (account.loggedIn) "账号 ${account.cloudFavorites.size}" else "账号",
                 selected = showCloud,
-                onClick = { showCloud = true },
+                onClick = { tab = "cloud" },
+            )
+            PillChip(
+                text = if (pixivAccount.loggedIn) "Pixiv ${pixivAccount.bookmarksTotal}" else "Pixiv",
+                selected = showPixiv,
+                onClick = { tab = "pixiv" },
             )
         }
 
-        if (!showCloud && pixivCount > 0) {
+        if (!showCloud && !showPixiv && pixivCount > 0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -215,8 +258,8 @@ fun FavoritesScreen(
         }
         Spacer(Modifier.height(4.dp))
 
-        if (showCloud) {
-            CloudFavoritesContent(
+        when {
+            showCloud -> CloudFavoritesContent(
                 library = library,
                 account = account,
                 items = visibleCloud,
@@ -224,8 +267,15 @@ fun FavoritesScreen(
                 onOpenWallpaper = onOpenWallpaper,
                 modifier = Modifier.weight(1f),
             )
-        } else {
-            LocalFavoritesContent(
+            showPixiv -> PixivBookmarksContent(
+                account = pixivAccount,
+                library = library,
+                items = visiblePixivBookmarks,
+                onOpenPixivLogin = onOpenPixivLogin,
+                onOpenWallpaper = onOpenWallpaper,
+                modifier = Modifier.weight(1f),
+            )
+            else -> LocalFavoritesContent(
                 library = library,
                 items = visibleFavorites,
                 emptyText = when {
@@ -343,6 +393,73 @@ fun FavoritesScreen(
                 TextButton(onClick = { deleteStep = 0 }) {
                     Text("取消", color = Pal.LabelSecondary)
                 }
+            },
+        )
+    }
+}
+
+@Composable
+private fun PixivBookmarksContent(
+    account: PixivAccountViewModel,
+    library: LibraryViewModel,
+    items: List<Wallpaper>,
+    onOpenPixivLogin: () -> Unit,
+    onOpenWallpaper: (Wallpaper) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!account.loggedIn) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState("登录 pixiv 账号后\n就能看到 P 站收藏，并在详情页把作品收藏到 pixiv")
+                Spacer(Modifier.height(18.dp))
+                IosButton(text = "登录 pixiv", onClick = onOpenPixivLogin)
+            }
+        }
+        return
+    }
+
+    val error = account.bookmarksError
+    if (error != null && account.bookmarks.isEmpty() && !account.bookmarksLoading) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            ErrorPanel(message = error, onRetry = { account.refreshBookmarks() })
+        }
+        return
+    }
+    if (account.bookmarksLoading && account.bookmarks.isEmpty()) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LoadingState()
+        }
+        return
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        if (account.bookmarksTotal > 0) {
+            Text(
+                text = "已加载 ${account.bookmarks.size} / ${account.bookmarksTotal} 张 P 站收藏",
+                style = MaterialTheme.typography.labelSmall,
+                color = Pal.LabelTertiary,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
+        FeedGrid(
+            items = items,
+            isLoading = if (account.bookmarks.isEmpty()) {
+                account.bookmarksLoading
+            } else {
+                account.bookmarksLoadingMore
+            },
+            error = if (account.bookmarks.isEmpty()) null else account.bookmarksError,
+            favoriteIds = library.favoriteIds,
+            onItemClick = { onOpenWallpaper(it) },
+            onToggleFavorite = { library.toggleFavorite(it) },
+            onRetry = { account.refreshBookmarks() },
+            onLoadMore = { account.loadMoreBookmarks() },
+            contentBottomPadding = tabBarContentPadding(),
+            modifier = Modifier.weight(1f),
+            emptyText = if (account.bookmarks.isNotEmpty() && items.isEmpty()) {
+                "当前设置隐藏了限制级内容\n点右上角的眼睛按钮就能显示"
+            } else {
+                "P 站收藏是空的\n在作品详情页点「⋯ → 收藏到 pixiv」"
             },
         )
     }

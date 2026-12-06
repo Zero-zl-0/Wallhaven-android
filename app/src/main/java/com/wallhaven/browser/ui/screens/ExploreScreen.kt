@@ -38,20 +38,25 @@ import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.vm.FeedKind
 import com.wallhaven.browser.ui.vm.FeedViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
+import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.util.DeviceProfile
 
 @Composable
 fun ExploreScreen(
     library: LibraryViewModel,
+    pixivAccount: PixivAccountViewModel,
     source: String,
     onSourceChange: (String) -> Unit,
+    onOpenPixivLogin: () -> Unit,
     onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (source == SOURCE_PIXIV) {
         PixivExploreScreen(
             library = library,
+            pixivAccount = pixivAccount,
             onSourceChange = onSourceChange,
+            onOpenPixivLogin = onOpenPixivLogin,
             onOpenWallpaper = onOpenWallpaper,
             modifier = modifier,
         )

@@ -3,7 +3,9 @@ package com.wallhaven.browser
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.wallhaven.browser.data.PixivAccountStore
 import com.wallhaven.browser.data.PixivApi
+import com.wallhaven.browser.data.PixivAuth
 import com.wallhaven.browser.util.AppLog
 import com.wallhaven.browser.util.PreferIpv4Dns
 import okhttp3.OkHttpClient
@@ -19,6 +21,8 @@ class WhApplication : Application(), ImageLoaderFactory {
     override fun onCreate() {
         super.onCreate()
         AppLog.init(this)
+        // 把本机保存的 pixiv 会话载入全局状态，网络层要用它给请求加 Cookie
+        PixivAuth.load(PixivAccountStore(this))
         AppLog.info(
             "App",
             "启动 v${runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull()} / " +

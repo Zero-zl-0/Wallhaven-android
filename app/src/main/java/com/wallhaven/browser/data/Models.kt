@@ -63,6 +63,12 @@ data class ImageItem(
     val isMasked: Boolean = false,
     /** 0 非 AI、1 疑似 AI、2 AI 生成（pixiv 的 aiType） */
     val aiType: Int = 0,
+    /** 是否已被当前登录的 pixiv 账号收藏。 */
+    val bookmarked: Boolean = false,
+    /** 收藏 ID（取消收藏时用），没有收藏时为空。 */
+    val bookmarkId: String = "",
+    /** pixiv 收藏是否私密。 */
+    val bookmarkPrivate: Boolean = false,
 ) {
     val isPixiv: Boolean
         get() = source == SOURCE_PIXIV
