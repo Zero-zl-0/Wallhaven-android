@@ -38,7 +38,7 @@ fun PicaScreen(library: LibraryViewModel, onOpen: (Wallpaper) -> Unit, onSourceC
         LargeTitleHeader("哔咔漫画", if (logged) "登录后搜索漫画" else "登录哔咔账号后浏览")
         Spacer(Modifier.height(12.dp)); SourceSwitch(SOURCE_PICA, onSourceChange)
         if (!logged) {
-            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("邮箱") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("邮箱或用户名") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true)
             OutlinedTextField(password, { password = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp), label = { Text("密码") }, visualTransformation = PasswordVisualTransformation())
             Button(onClick = { scope.launch { busy = true; error = null; runCatching { PicaApi.login(context, email.trim(), password); logged = true }.onFailure { error = it.message }; busy = false } }, enabled = !busy, modifier = Modifier.padding(20.dp)) { Text(if (busy) "登录中…" else "登录") }
         } else {

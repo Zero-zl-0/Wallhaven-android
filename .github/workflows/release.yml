@@ -117,17 +117,32 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "release tag: $TAG"
 
+      - name: Pick release notes
+        id: notes
+        run: |
+          F="docs/release-notes-v${{ steps.version.outputs.version }}.md"
+          if [ -f "$F" ]; then
+            echo "用版本说明文件：$F"
+            echo "path=$F" >> "$GITHUB_OUTPUT"
+          else
+            OUT="/tmp/release-notes.md"
+            {
+              echo "## ${{ steps.tag.outputs.tag }}"
+              echo
+              echo "- 版本：v${{ steps.version.outputs.version }}（versionCode ${{ steps.version.outputs.code }}）"
+              echo "- 安装包：\`Wallhaven-v${{ steps.version.outputs.version }}.apk\`"
+              echo
+              echo "已经装了旧版本的话，在 App 里「设置 → 关于 → 检查更新」就能直接升级，收藏和历史会保留。"
+            } > "$OUT"
+            echo "没有版本说明文件，用通用模板"
+            echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           name: ${{ steps.tag.outputs.tag }}
-          body: |
-            Wallhaven & Pixiv 图片浏览器 ${{ github.ref_name }}
-
-            - 版本：v${{ steps.version.outputs.version }}（versionCode ${{ steps.version.outputs.code }}）
-            - 安装包：`Wallhaven-v${{ steps.version.outputs.version }}.apk`
-
-            已经装了旧版本的话，在 App 里「设置 → 关于 → 检查更新」就能直接升级。
+          body_path: ${{ steps.notes.outputs.path }}
           files: Wallhaven-v${{ steps.version.outputs.version }}.apk
           fail_on_unmatched_files: true

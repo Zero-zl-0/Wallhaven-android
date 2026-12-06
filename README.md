@@ -301,6 +301,8 @@ git push origin main --tags
 
 推完 tag 后到仓库 **Actions** 页面看一眼，`Build & Release APK` 跑完就会自动出现 Release，里面的 `Wallhaven-v2.1.1.apk` 就是给「检查更新」用的。
 
+想给某个版本写详细更新日志，就在 `docs/` 下放一个 `release-notes-vX.Y.Z.md`（例如 `docs/release-notes-v2.2.0.md`），CI 会把它当作 Release 说明；没有这个文件时用内置的通用模板。
+
 ### 首次需要配一次 Secrets
 
 Actions 编译正式包需要你的签名文件（keystore 不进仓库），所以在仓库 **Settings → Secrets and variables → Actions** 里加 4 个 secret：
