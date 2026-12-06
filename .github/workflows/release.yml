@@ -117,26 +117,33 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "release tag: $TAG"
 
-      - name: Pick release notes
+      - name: Prepare release notes
         id: notes
         run: |
+          APK="Wallhaven-v${{ steps.version.outputs.version }}.apk"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           F="docs/release-notes-v${{ steps.version.outputs.version }}.md"
+          OUT="$RUNNER_TEMP/release-notes.md"
           if [ -f "$F" ]; then
             echo "用版本说明文件：$F"
-            echo "path=$F" >> "$GITHUB_OUTPUT"
+            cat "$F" > "$OUT"
           else
-            OUT="/tmp/release-notes.md"
+            echo "没有版本说明文件，用通用模板"
             {
               echo "## ${{ steps.tag.outputs.tag }}"
               echo
               echo "- 版本：v${{ steps.version.outputs.version }}（versionCode ${{ steps.version.outputs.code }}）"
-              echo "- 安装包：\`Wallhaven-v${{ steps.version.outputs.version }}.apk\`"
+              echo "- 安装包：\`$APK\`"
               echo
               echo "已经装了旧版本的话，在 App 里「设置 → 关于 → 检查更新」就能直接升级，收藏和历史会保留。"
             } > "$OUT"
-            echo "没有版本说明文件，用通用模板"
-            echo "path=$OUT" >> "$GITHUB_OUTPUT"
           fi
+          # 用真实哈希替换（文件里如果写了旧的 SHA 会被去掉）
+          grep -v 'SHA-256' "$OUT" > "$OUT.tmp" || true
+          mv "$OUT.tmp" "$OUT"
+          printf '\n**SHA-256**：`%s`（%s 字节）\n' "$SHA" "$(stat -c%s "$APK")" >> "$OUT"
+          echo "path=$OUT" >> "$GITHUB_OUTPUT"
+          echo "APK SHA-256: $SHA"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
