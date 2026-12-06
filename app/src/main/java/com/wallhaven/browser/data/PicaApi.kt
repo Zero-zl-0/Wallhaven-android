@@ -17,7 +17,8 @@ class PicaRateLimitException(val retryAfterSeconds: Long) : java.io.IOException(
     "哔咔接口正在限流，请等待 ${retryAfterSeconds} 秒后再试。连续登录尝试可能延长限制时间。",
 )
 object PicaApi {
-    private const val BASE = "https://picaapi.picacomic.com"
+    private val apiHosts = listOf("picaapi.picacomic.com", "picaapi.go2778.com", "picaapi.acbbb.com")
+    @Volatile private var preferredHostIndex = 0
     private const val API_KEY = "C69BAF41DA5ABD1FFEDC6D2FEA56B"
     private const val SIGN_KEY = "~d}\$Q7\$eIni=V)9\\RK/P.RM4;9[7|@/CA}b~OW!3?EV`:<>M7pddUBL5n|0/*Cn"
     private val client = OkHttpClient()
@@ -83,18 +84,22 @@ object PicaApi {
     }
     private suspend fun request(method: String, path: String, body: JsonObject? = null, auth: Boolean = true): JsonObject {
         var rateWait = 0L
-        repeat(2) { retry ->
-            val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        var lastConnectionError: java.io.IOException? = null
+        repeat(apiHosts.size) { retry ->
+            val hostIndex = (preferredHostIndex + retry) % apiHosts.size
+            val host = apiHosts[hostIndex]
+            try {
+                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         val nonce = UUID.randomUUID().toString().replace("-", ""); val time = System.currentTimeMillis() / 1000
         val data = (path + time + nonce + method + API_KEY).lowercase()
         val mac = Mac.getInstance("HmacSHA256"); mac.init(SecretKeySpec(SIGN_KEY.toByteArray(), "HmacSHA256"))
         val signature = mac.doFinal(data.toByteArray()).joinToString("") { "%02x".format(it) }
-        val req = Request.Builder().url("$BASE/$path").header("api-key", API_KEY).header("accept", "application/vnd.picacomic.com.v1+json")
+        val req = Request.Builder().url("https://$host/$path").header("api-key", API_KEY).header("accept", "application/vnd.picacomic.com.v1+json")
             .header("app-channel", "3").header("time", time.toString()).header("nonce", nonce).header("signature", signature)
             .header("app-version", "2.2.1.3.3.4").header("app-uuid", "defaultUuid").header("app-platform", "android")
             .header("app-build-version", "45").header("image-quality", "original")
             .header("content-type", "application/json; charset=UTF-8")
-            .header("host", BASE.removePrefix("https://"))
+            .header("host", host)
             .header("user-agent", "okhttp/3.8.1").header("version", "v1.4.1")
             .apply { if (auth && token.isNotBlank()) header("authorization", token); if (body != null) post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType())) else if (method == "POST") post("{}".toRequestBody()) }
             .build()
@@ -103,11 +108,18 @@ object PicaApi {
             if (!response.isSuccessful) error("哔咔请求失败：HTTP ${response.code}")
             return@withContext json.parseToJsonElement(response.body?.string().orEmpty()).jsonObject
         }
+                }
+                if (result is JsonObject) {
+                    preferredHostIndex = hostIndex
+                    return result
+                }
+                rateWait = (result as Long).coerceIn(1L, 60L)
+                if (retry < apiHosts.lastIndex) delay(rateWait * 1000L)
+            } catch (e: java.io.IOException) {
+                lastConnectionError = e
             }
-            if (result is JsonObject) return result
-            rateWait = (result as Long).coerceIn(1L, 60L)
-            if (retry == 0) delay(rateWait * 1000L)
         }
-        throw PicaRateLimitException(rateWait)
+        if (rateWait > 0) throw PicaRateLimitException(rateWait)
+        throw java.io.IOException("无法连接哔咔 API（已尝试备用线路）：${lastConnectionError?.message ?: "连接关闭"}", lastConnectionError)
     }
 }

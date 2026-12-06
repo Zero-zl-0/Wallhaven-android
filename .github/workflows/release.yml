@@ -146,3 +146,15 @@ jobs:
           body_path: ${{ steps.notes.outputs.path }}
           files: Wallhaven-v${{ steps.version.outputs.version }}.apk
           fail_on_unmatched_files: true
+
+      # 再用 gh 明确写一次正文，确保 Release 说明和文件内容一致
+      - name: Apply release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ steps.tag.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --notes-file "${{ steps.notes.outputs.path }}"
+          echo "----- 写入后的正文开头 -----"
+          gh release view "${{ steps.tag.outputs.tag }}" \
+            --repo "${{ github.repository }}" --json body --jq .body | head -8

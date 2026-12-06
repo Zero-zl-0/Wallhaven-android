@@ -23,3 +23,6 @@ Thumbs.db
 
 # 构建日志
 build-log.txt
+
+# 本机 Android/Gradle 杂项
+.android-user/
