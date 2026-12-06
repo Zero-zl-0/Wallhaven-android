@@ -38,6 +38,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -90,12 +94,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.wallhaven.browser.BuildConfig
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.GlassIconButton
 import com.wallhaven.browser.ui.components.GlassSurface
 import com.wallhaven.browser.ui.components.IosButton
 import com.wallhaven.browser.ui.components.IosButtonStyle
+import com.wallhaven.browser.ui.components.PixivBookmarkDialog
 import com.wallhaven.browser.ui.components.PurityBadge
 import com.wallhaven.browser.ui.components.iosClickable
 import com.wallhaven.browser.ui.components.pressScale
@@ -141,6 +147,7 @@ fun DetailScreen(
     var offset by remember(itemKey) { mutableStateOf(Offset.Zero) }
     var pageIndex by remember(itemKey) { mutableIntStateOf(0) }
     var bookmarked by remember(itemKey) { mutableStateOf(false) }
+    var pendingBookmark by remember(itemKey) { mutableStateOf<Wallpaper?>(null) }
     var pendingDownload by remember { mutableStateOf<PendingDownload?>(null) }
     var downloadState by remember(itemKey) { mutableStateOf(DownloadUi.IDLE) }
     var downloadProgress by remember(itemKey) { mutableFloatStateOf(0f) }
@@ -335,6 +342,27 @@ fun DetailScreen(
                     }
                 }
                 else -> {
+                    if (item.isPixiv || item.isPica) {
+                        Column(Modifier.fillMaxSize().background(Color.Black)) {
+                            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 180.dp)) {
+                                if (item.isPica && vm.picaChapters.isNotEmpty()) {
+                                    item {
+                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            vm.picaChapters.forEach { chapter ->
+                                                Button(onClick = { vm.loadPicaChapter(chapter.id) }) { Text(chapter.title, maxLines = 1) }
+                                            }
+                                        }
+                                    }
+                                }
+                                if (item.isPixiv) {
+                                    items(vm.pages) { p -> AsyncImage(model = p.original.ifBlank { p.preview }, contentDescription = item.displayTitle, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
+                                } else {
+                                    items(vm.picaPages) { p -> AsyncImage(model = p, contentDescription = item.displayTitle, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
+                                }
+                            }
+                        }
+                        // 共用下方详情操作面板
+                    } else {
                     val url = if (showOriginal) fullUrl else previewUrl
                     // iOS 相册式背景：同一张图放大模糊铺满屏幕
                     AsyncImage(
@@ -443,6 +471,7 @@ fun DetailScreen(
                             Text("复位", fontSize = 12.sp, color = Color.White)
                         }
                     }
+                    }
                 }
             }
         }
@@ -544,15 +573,17 @@ fun DetailScreen(
                                         "这个作品已经在 pixiv 收藏里了",
                                         Toast.LENGTH_SHORT,
                                     ).show()
-                                    else -> pixivAccount.addBookmark(item) { ok ->
-                                        bookmarked = ok
-                                        Toast.makeText(
-                                            context,
-                                            if (ok) "已收藏到 pixiv" else "收藏失败，详情看运行日志",
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
+                                    else -> pendingBookmark = item
                                 }
+                            },
+                        )
+                    }
+                    if (item != null && item.isPixiv && BuildConfig.DEBUG && pixivAccount.loggedIn) {
+                        DropdownMenuItem(
+                            text = { Text("调试：测试 WebView 收藏") },
+                            onClick = {
+                                menuOpen = false
+                                pendingBookmark = item
                             },
                         )
                     }
@@ -787,6 +818,27 @@ fun DetailScreen(
 
             // 面板收起后只提示「轻点显示」，不再放按钮（点图片即可恢复）
         }
+    }
+
+    pendingBookmark?.let { target ->
+        PixivBookmarkDialog(
+            itemId = target.id,
+            onFinished = { ok, message ->
+                pendingBookmark = null
+                if (ok) {
+                    bookmarked = true
+                    pixivAccount.syncCookiesFromWebView()
+                    pixivAccount.refreshBookmarks()
+                    Toast.makeText(context, "已收藏到 pixiv", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(
+                        context,
+                        "收藏失败：${message.take(60)}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            },
+        )
     }
 }
 

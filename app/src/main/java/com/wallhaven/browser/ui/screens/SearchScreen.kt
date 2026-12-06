@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_PICA
 import com.wallhaven.browser.data.TagStat
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.FeedGrid
@@ -168,6 +169,10 @@ fun SearchScreen(
             modifier = modifier,
             initialQuery = initialQuery,
         )
+        return
+    }
+    if (source == SOURCE_PICA) {
+        PicaScreen(library, onOpenWallpaper, onSourceChange)
         return
     }
     val context = LocalContext.current

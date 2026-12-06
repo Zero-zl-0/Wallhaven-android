@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 /** 目前支持的两个图片源。 */
 const val SOURCE_WALLHAVEN = "wallhaven"
 const val SOURCE_PIXIV = "pixiv"
+const val SOURCE_PICA = "pica"
 
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 
@@ -72,17 +73,19 @@ data class ImageItem(
 ) {
     val isPixiv: Boolean
         get() = source == SOURCE_PIXIV
+    val isPica: Boolean
+        get() = source == SOURCE_PICA
 
     /** 收藏/下载/路由用的全局唯一 key：wallhaven 保持原来的 id，避免旧记录失效。 */
     val uid: String
-        get() = if (isPixiv) "$SOURCE_PIXIV:$id" else id
+        get() = if (isPixiv || isPica) "$source:$id" else id
 
     val sourceLabel: String
-        get() = if (isPixiv) "PIXIV" else "WALLHAVEN"
+        get() = when (source) { SOURCE_PIXIV -> "PIXIV"; SOURCE_PICA -> "哔咔"; else -> "WALLHAVEN" }
 
     /** 打开网页版的地址。 */
     val webUrl: String
-        get() = if (isPixiv) "https://www.pixiv.net/artworks/$id" else shortUrl.ifBlank { url }
+        get() = when (source) { SOURCE_PIXIV -> "https://www.pixiv.net/artworks/$id"; SOURCE_PICA -> "https://manhuabika.com/"; else -> shortUrl.ifBlank { url } }
 
     val aspect: Float
         get() = if (dimensionX > 0 && dimensionY > 0) dimensionX.toFloat() / dimensionY.toFloat() else 16f / 9f
@@ -130,10 +133,10 @@ data class ImageItem(
 
     /** 列表/历史里做主标题用：pixiv 用作品名，wallhaven 用分辨率。 */
     val displayTitle: String
-        get() = if (isPixiv) title.ifBlank { displayResolution } else displayResolution
+        get() = if (isPixiv || isPica) title.ifBlank { displayResolution } else displayResolution
 
     val thumbUrl: String
-        get() = if (isPixiv) {
+        get() = if (isPixiv || isPica) {
             thumbs.small.ifBlank { thumbs.original.ifBlank { thumbs.large } }
         } else {
             thumbs.large.ifBlank { thumbs.original.ifBlank { thumbs.small } }

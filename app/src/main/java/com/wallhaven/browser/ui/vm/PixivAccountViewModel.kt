@@ -138,9 +138,24 @@ class PixivAccountViewModel(app: Application) : AndroidViewModel(app) {
         AppLog.info("PixivAuth", "已保存 pixiv 会话：${self.name}（${self.userId}）")
     }
 
+    /**
+     * 把 WebView 里最新的 Cookie 同步回来。
+     * 网页在登录后还会种 yuid_b / cf_clearance 之类的 Cookie，同步过来能让后续请求更接近浏览器。
+     */
+    fun syncCookiesFromWebView() {
+        if (!PixivAuth.loggedIn) return
+        val cookie = CookieManager.getInstance().getCookie("https://www.pixiv.net").orEmpty()
+        if (cookie.isBlank()) return
+        store.cookies = cookie
+        PixivAuth.updateCookies(cookie)
+        AppLog.info(
+            "PixivAuth",
+            "已从 WebView 同步 Cookie：${cookie.split(';').size} 项",
+        )
+    }
+
     fun logout() {
         clearLocal()
-        // 清掉 WebView 里的 pixiv Cookie，避免下次打开登录页又自动登录（清不掉也不影响本机状态）
         runCatching {
             val manager = CookieManager.getInstance()
             val cookie = manager.getCookie("https://www.pixiv.net").orEmpty()

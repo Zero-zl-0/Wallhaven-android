@@ -79,7 +79,7 @@ class LocalStore(context: Context) {
     /** 最近使用的图片源：下次打开 App 直接回到这个分区。 */
     var imageSource: String
         get() = prefs.getString(KEY_IMAGE_SOURCE, SOURCE_WALLHAVEN)
-            ?.takeIf { it == SOURCE_WALLHAVEN || it == SOURCE_PIXIV }
+            ?.takeIf { it == SOURCE_WALLHAVEN || it == SOURCE_PIXIV || it == SOURCE_PICA }
             ?: SOURCE_WALLHAVEN
         set(value) {
             prefs.edit().putString(KEY_IMAGE_SOURCE, value).apply()

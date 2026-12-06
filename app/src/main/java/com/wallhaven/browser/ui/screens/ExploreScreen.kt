@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_PICA
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.GlassIconButton
@@ -51,6 +52,10 @@ fun ExploreScreen(
     onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (source == SOURCE_PICA) {
+        PicaScreen(library, onOpenWallpaper, onSourceChange)
+        return
+    }
     if (source == SOURCE_PIXIV) {
         PixivExploreScreen(
             library = library,

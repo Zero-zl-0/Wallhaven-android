@@ -48,6 +48,12 @@ object PixivAuth {
         this.csrfToken = csrfToken
     }
 
+    /** WebView 里可能又种了 yuid_b / cf_clearance 之类的 Cookie，同步回来。 */
+    fun updateCookies(cookies: String) {
+        if (cookies.isBlank()) return
+        this.cookies = cookies
+    }
+
     fun clear() {
         cookies = ""
         userId = ""

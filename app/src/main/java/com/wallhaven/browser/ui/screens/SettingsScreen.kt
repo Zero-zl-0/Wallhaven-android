@@ -188,6 +188,17 @@ fun SettingsScreen(
                 )
                 ListDivider(startPadding = 59.dp)
                 ListRow(
+                    title = "刷新登录状态",
+                    subtitle = "收藏 / R-18 不生效时点这里，把网页最新的 Cookie 同步回来并重新校验",
+                    icon = Icons.Filled.Refresh,
+                    iconTint = Pal.Accent,
+                    onClick = {
+                        pixivAccount.syncCookiesFromWebView()
+                        pixivAccount.checkAgain()
+                    },
+                )
+                ListDivider(startPadding = 59.dp)
+                ListRow(
                     title = "退出 pixiv 登录",
                     subtitle = "只清除本机会话，不影响 pixiv 网站上的收藏和关注",
                     icon = Icons.Filled.PowerSettingsNew,

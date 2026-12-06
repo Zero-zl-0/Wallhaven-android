@@ -78,16 +78,22 @@ fun PixivLoginScreen(account: PixivAccountViewModel, onBack: () -> Unit) {
             webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     progress = 1f
-                    // 登录成功后 pixiv 会跳回 www.pixiv.net；只在非登录页检查一次
+                    // 登录成功后 pixiv 会跳回 www.pixiv.net；延迟 2 秒等页面 JS 把
+                    // yuid_b / cf_clearance 之类的 Cookie 种好，再一起保存
                     val onPixiv = url.startsWith("https://www.pixiv.net")
                     val onLogin = url.contains("/login", ignoreCase = true) ||
                         url.contains("accounts.pixiv.net")
                     if (onPixiv && !onLogin && url != lastCheckedUrl) {
                         lastCheckedUrl = url
-                        val cookie = CookieManager.getInstance()
-                            .getCookie("https://www.pixiv.net")
-                            .orEmpty()
-                        if (cookie.isNotBlank()) account.loginWithCookies(cookie)
+                        view.postDelayed(
+                            {
+                                val cookie = CookieManager.getInstance()
+                                    .getCookie("https://www.pixiv.net")
+                                    .orEmpty()
+                                if (cookie.isNotBlank()) account.loginWithCookies(cookie)
+                            },
+                            2_000,
+                        )
                     }
                 }
             }
@@ -98,6 +104,9 @@ fun PixivLoginScreen(account: PixivAccountViewModel, onBack: () -> Unit) {
 
     LaunchedEffect(account.loggedIn) {
         if (account.loggedIn) {
+            // 等等把网页后面种下的 Cookie 也一起存下来（yuid_b / cf_clearance）
+            kotlinx.coroutines.delay(900)
+            account.syncCookiesFromWebView()
             hideIme(context, webView)
             onBack()
         }

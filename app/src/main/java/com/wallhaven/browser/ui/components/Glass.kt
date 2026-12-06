@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.SOURCE_PICA
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.ui.theme.Pal
 import dev.chrisbanes.haze.HazeState
@@ -385,9 +386,10 @@ fun SourceSwitch(
             selected = source == SOURCE_PIXIV,
             onClick = { onSourceChange(SOURCE_PIXIV) },
         )
+        PillChip(text = "哔咔", selected = source == SOURCE_PICA, onClick = { onSourceChange(SOURCE_PICA) })
         Spacer(Modifier.weight(1f))
         Text(
-            text = if (source == SOURCE_PIXIV) "pixiv.net" else "wallhaven.cc",
+            text = when (source) { SOURCE_PIXIV -> "pixiv.net"; SOURCE_PICA -> "manhuabika.com"; else -> "wallhaven.cc" },
             fontSize = 11.sp,
             color = Pal.LabelTertiary,
         )

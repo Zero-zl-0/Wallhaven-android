@@ -11,6 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wallhaven.browser.data.ApiKeyStore
 import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.data.PixivApi
+import com.wallhaven.browser.data.SOURCE_PICA
+import com.wallhaven.browser.data.PicaApi
 import com.wallhaven.browser.data.PixivPageUrls
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
@@ -722,6 +724,11 @@ class DetailViewModel(
     /** pixiv 多图作品的每一页地址；wallhaven 恒为空。 */
     var pages by mutableStateOf<List<PixivPageUrls>>(emptyList())
         private set
+    var picaChapters by mutableStateOf<List<com.wallhaven.browser.data.PicaChapter>>(emptyList())
+        private set
+    var picaPages by mutableStateOf<List<String>>(emptyList())
+        private set
+    fun loadPicaChapter(chapterId: String) { viewModelScope.launch { runCatching { PicaApi.pages(itemId, chapterId) }.onSuccess { picaPages = it } } }
 
     var isLoading by mutableStateOf(true)
         private set
@@ -741,6 +748,13 @@ class DetailViewModel(
                     val detail = PixivApi.illust(itemId)
                     item = detail.item
                     pages = detail.pages
+                } else if (source == SOURCE_PICA) {
+                    val (comic, chapters) = PicaApi.comic(itemId)
+                    picaChapters = chapters
+                    item = Wallpaper(source = source, id = comic.id, title = comic.title, authorName = comic.author,
+                        path = comic.cover, originalUrl = comic.cover, thumbs = com.wallhaven.browser.data.Thumbs(original = comic.cover, large = comic.cover, small = comic.cover),
+                        pageCount = chapters.size.coerceAtLeast(1), illustType = 1)
+                    chapters.firstOrNull()?.let { loadPicaChapter(it.id) }
                 } else {
                     item = WallhavenApi.wallpaper(itemId)
                     pages = emptyList()
