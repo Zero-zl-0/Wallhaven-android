@@ -56,10 +56,32 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
+      - name: Verify keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          SIZE=$(stat -c%s keystore/release.jks || echo 0)
+          echo "release.jks 大小: $SIZE 字节"
+          if [ "$SIZE" -lt 1000 ]; then
+            echo "::error::KEYSTORE_BASE64 看起来没配置或内容不对（解码后只有 $SIZE 字节）"
+            exit 1
+          fi
+          keytool -list -keystore keystore/release.jks -storepass "$KEYSTORE_PASSWORD" 2>&1 | head -6 \
+            || echo "::warning::keytool 校验失败，密码或别名可能不对"
+
       - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --stacktrace
+          set -o pipefail
+          if ! ./gradlew :app:assembleRelease --no-daemon --stacktrace > build.log 2>&1; then
+            echo "::error::Gradle 构建失败，下面是日志末尾："
+            tail -30 build.log | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+            exit 1
+          fi
+          tail -5 build.log
 
       - name: Read version from gradle
         id: version
