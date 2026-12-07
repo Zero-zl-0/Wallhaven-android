@@ -6,7 +6,6 @@ import android.app.Application
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,21 +60,22 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wallhaven.browser.data.SOURCE_PIXIV
-import com.wallhaven.browser.data.SOURCE_PICA
 import com.wallhaven.browser.data.TagStat
 import com.wallhaven.browser.data.Wallpaper
+import com.wallhaven.browser.ui.components.ChipRow
 import com.wallhaven.browser.ui.components.FeedGrid
+import com.wallhaven.browser.ui.components.ImmersiveTopBar
 import com.wallhaven.browser.ui.components.IosButton
 import com.wallhaven.browser.ui.components.IosButtonStyle
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.PillChip
 import com.wallhaven.browser.ui.components.SearchField
-import com.wallhaven.browser.ui.components.SourceSwitch
+import com.wallhaven.browser.ui.components.ScrollToTopButton
+import com.wallhaven.browser.ui.components.SourceSegmented
 import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.theme.Pal
 import com.wallhaven.browser.ui.vm.AccountViewModel
@@ -81,6 +83,7 @@ import com.wallhaven.browser.ui.vm.LibraryViewModel
 import com.wallhaven.browser.ui.vm.PixivAccountViewModel
 import com.wallhaven.browser.ui.vm.SearchViewModel
 import com.wallhaven.browser.util.DeviceProfile
+import kotlinx.coroutines.launch
 
 private val categoryOptions = listOf(
     "general" to "综合",
@@ -171,10 +174,6 @@ fun SearchScreen(
         )
         return
     }
-    if (source == SOURCE_PICA) {
-        PicaScreen(library, onOpenWallpaper, onSourceChange)
-        return
-    }
     val context = LocalContext.current
     val app = context.applicationContext as Application
     val configuration = LocalConfiguration.current
@@ -205,114 +204,106 @@ fun SearchScreen(
         vm.updateAccount(account.loggedIn, account.apiKey)
     }
 
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
-        LargeTitleHeader(
-            title = "搜索",
-            subtitle = if (vm.total > 0) "找到 ${vm.total} 张" else "关键词、标签都能搜",
-        )
-        Spacer(Modifier.height(12.dp))
-        SourceSwitch(source = source, onSourceChange = onSourceChange)
-        Spacer(Modifier.height(10.dp))
-        SearchField(
-            value = text,
-            onValueChange = { newValue ->
-                val hadQuery = text.isNotBlank()
-                text = newValue
-                // 把关键词删空（或点 ×）时立刻回到默认结果，不用再点一次搜索
-                if (hadQuery && newValue.isBlank() && vm.query.isNotBlank()) {
+    // 顶部标题条高度要量出来：搜索框从它下面开始排，往上滚时再钻到它下面透出来
+    var topBarHeight by remember { mutableStateOf(0.dp) }
+    var scrolled by remember { mutableStateOf(false) }
+    // 只滚了一点点先不弹「回到顶部」，滚过半屏左右再出现，免得手一滑它就冒出来
+    var deepScrolled by remember { mutableStateOf(false) }
+    var gridState by remember { mutableStateOf<LazyStaggeredGridState?>(null) }
+    val scope = rememberCoroutineScope()
+
+    // 搜索框和下面那排按钮跟着结果卡片一起滚走，滚下去后右下角会出现「回到顶部」
+    val searchHeader: @Composable () -> Unit = {
+        Column(modifier = Modifier.padding(bottom = 6.dp)) {
+            SearchField(
+                value = text,
+                onValueChange = { newValue ->
+                    val hadQuery = text.isNotBlank()
+                    text = newValue
+                    // 把关键词删空（或点 ×）时立刻回到默认结果，不用再点一次搜索
+                    if (hadQuery && newValue.isBlank() && vm.query.isNotBlank()) {
+                        focusManager.clearFocus()
+                        vm.submit("")
+                    }
+                },
+                onSearch = {
                     focusManager.clearFocus()
-                    vm.submit("")
-                }
-            },
-            onSearch = {
-                focusManager.clearFocus()
-                vm.submit(text)
-            },
-            placeholder = "搜索标签或关键词，例如 cyberpunk",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(12.dp))
-        if (vm.searchHistory.isNotEmpty() && text.isBlank()) {
-            Row(
+                    vm.submit(text)
+                },
+                placeholder = "搜索标签或关键词，例如 cyberpunk",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "最近",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Pal.LabelTertiary,
-                )
-                vm.searchHistory.take(8).forEach { keyword ->
+                    .padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(10.dp))
+            // 一行放完：最近搜过的词 / 分类 / 高级筛选入口
+            ChipRow(horizontalPadding = 4.dp) {
+                val hasHistory = vm.searchHistory.isNotEmpty() && text.isBlank()
+                if (hasHistory) {
+                    Text(
+                        text = "最近",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Pal.LabelTertiary,
+                    )
+                    vm.searchHistory.take(6).forEach { keyword ->
+                        PillChip(
+                            text = keyword,
+                            selected = false,
+                            onClick = {
+                                text = keyword
+                                focusManager.clearFocus()
+                                vm.submit(keyword)
+                            },
+                            leadingIcon = Icons.Filled.History,
+                            solid = scrolled,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(if (scrolled) Pal.Surface.copy(alpha = 0.93f) else Pal.ChipBackground)
+                            .clickable { vm.clearSearchHistory() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = "清空搜索历史",
+                            tint = Pal.LabelSecondary,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .size(width = 0.7.dp, height = 16.dp)
+                            .background(Pal.Hairline),
+                    )
+                    Text(
+                        text = "分类",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Pal.LabelTertiary,
+                    )
+                }
+                categoryOptions.forEach { (key, label) ->
                     PillChip(
-                        text = keyword,
-                        selected = false,
-                        onClick = {
-                            text = keyword
-                            focusManager.clearFocus()
-                            vm.submit(keyword)
-                        },
-                        leadingIcon = Icons.Filled.History,
+                        text = label,
+                        selected = vm.categories.contains(key),
+                        onClick = { vm.toggleCategory(key) },
+                        solid = scrolled,
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .clip(CircleShape)
-                        .background(Pal.ChipBackground)
-                        .clickable { vm.clearSearchHistory() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = "清空搜索历史",
-                        tint = Pal.LabelSecondary,
-                        modifier = Modifier.size(13.dp),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            categoryOptions.forEach { (key, label) ->
                 PillChip(
-                    text = label,
-                    selected = vm.categories.contains(key),
-                    onClick = { vm.toggleCategory(key) },
+                    text = if (vm.activeFilterCount > 0) "高级 ${vm.activeFilterCount}" else "筛选",
+                    selected = vm.activeFilterCount > 0,
+                    onClick = { showFilters = true },
+                    leadingIcon = Icons.Filled.Tune,
+                    solid = scrolled,
                 )
             }
-            PillChip(
-                text = if (vm.activeFilterCount > 0) "高级 ${vm.activeFilterCount}" else "高级筛选",
-                selected = vm.activeFilterCount > 0,
-                onClick = { showFilters = true },
-                leadingIcon = Icons.Filled.Tune,
-            )
         }
-        Spacer(Modifier.height(6.dp))
-        if (vm.summaryText.isNotBlank()) {
-            Text(
-                text = vm.summaryText,
-                style = MaterialTheme.typography.labelSmall,
-                color = Pal.LabelTertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 4.dp),
-            )
-        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
         FeedGrid(
             items = vm.items,
             isLoading = vm.isLoading,
@@ -322,13 +313,49 @@ fun SearchScreen(
             onToggleFavorite = { library.toggleFavorite(it) },
             onRetry = { vm.retry() },
             onLoadMore = { vm.loadMore() },
+            contentTopPadding = topBarHeight + 6.dp,
             contentBottomPadding = tabBarContentPadding(),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             initialIndex = vm.savedScrollIndex,
             initialOffset = vm.savedScrollOffset,
-            onScrollChanged = { index, offset -> vm.rememberScroll(index, offset) },
+            onScrollChanged = { index, offset ->
+                vm.rememberScroll(index, offset)
+                deepScrolled = index > 0 || offset > 500
+            },
+            onScrolledChange = { scrolled = it },
+            onReady = { gridState = it },
+            header = searchHeader,
             emptyText = "没有匹配的壁纸\n换个关键词，或者放宽筛选条件",
         )
+
+        ScrollToTopButton(
+            visible = deepScrolled,
+            onClick = {
+                scope.launch { gridState?.animateScrollToItem(0) }
+            },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 18.dp, bottom = tabBarContentPadding() + 6.dp),
+        )
+
+        ImmersiveTopBar(
+            scrolled = scrolled,
+            onHeightChange = { topBarHeight = it },
+        ) {
+            LargeTitleHeader(
+                title = "搜索",
+                compact = scrolled,
+                subtitle = if (vm.total > 0) "找到 ${vm.total} 张" else "关键词、标签都能搜",
+                actions = {
+                    SourceSegmented(
+                        source = source,
+                        onSourceChange = onSourceChange,
+                        solid = scrolled,
+                    )
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
     }
 
     if (showFilters) {

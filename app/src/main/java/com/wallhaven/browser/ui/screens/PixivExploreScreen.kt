@@ -1,17 +1,10 @@
 package com.wallhaven.browser.ui.screens
 
 import android.app.Application
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.Composable
@@ -27,11 +20,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.Wallpaper
+import com.wallhaven.browser.ui.components.ChipRow
 import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.GlassIconButton
+import com.wallhaven.browser.ui.components.ImmersiveTopBar
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.PillChip
-import com.wallhaven.browser.ui.components.SourceSwitch
+import com.wallhaven.browser.ui.components.SourceSegmented
 import com.wallhaven.browser.ui.components.tabBarContentPadding
 import com.wallhaven.browser.ui.vm.LibraryViewModel
 import com.wallhaven.browser.ui.vm.PixivAccountViewModel
@@ -64,64 +59,10 @@ fun PixivExploreScreen(
         factory = PixivRankViewModel.factory(app, rank),
     )
 
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
-        LargeTitleHeader(
-            title = rank.title,
-            subtitle = buildString {
-                when {
-                    rank == PixivRank.Following ->
-                        append("关注画师的新作 · 已加载 ${vm.items.size} 张")
-                    vm.total > 0 -> append("pixiv 榜单 · 已加载 ${vm.items.size} / ${vm.total} 名")
-                    else -> append("pixiv.net 插画排行")
-                }
-                when {
-                    rank == PixivRank.Following -> Unit
-                    rank.r18 -> append(" · R-18")
-                    loggedIn -> append(
-                        " · 已登录" + pixivAccount.userName.takeIf { it.isNotBlank() }?.let { " @$it" }.orEmpty(),
-                    )
-                    else -> append(" · 仅全年龄")
-                }
-            },
-            actions = {
-                GlassIconButton(
-                    icon = Icons.Filled.Refresh,
-                    contentDescription = "刷新",
-                    onClick = { vm.refresh() },
-                )
-            },
-        )
-        Spacer(Modifier.height(12.dp))
-        SourceSwitch(
-            source = SOURCE_PIXIV,
-            onSourceChange = onSourceChange,
-        )
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PixivRank.entries
-                .filter { loggedIn || !it.requiresLogin }
-                .forEach { entry ->
-                    PillChip(
-                        text = entry.title,
-                        selected = entry == rank,
-                        onClick = { if (entry != rank) rank = entry },
-                    )
-                }
-            if (!loggedIn) {
-                PillChip(
-                    text = "登录 pixiv 看关注 / R-18",
-                    selected = false,
-                    onClick = onOpenPixivLogin,
-                )
-            }
-        }
-        Spacer(Modifier.height(10.dp))
+    var topBarHeight by remember { mutableStateOf(0.dp) }
+    var scrolled by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.fillMaxSize()) {
         FeedGrid(
             items = vm.items,
             isLoading = vm.isLoading,
@@ -131,11 +72,13 @@ fun PixivExploreScreen(
             onToggleFavorite = { library.toggleFavorite(it) },
             onRetry = { vm.retry() },
             onLoadMore = { vm.loadMore() },
+            contentTopPadding = topBarHeight + 6.dp,
             contentBottomPadding = tabBarContentPadding(),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxSize(),
             initialIndex = vm.savedScrollIndex,
             initialOffset = vm.savedScrollOffset,
             onScrollChanged = { index, offset -> vm.rememberScroll(index, offset) },
+            onScrolledChange = { scrolled = it },
             emptyText = when {
                 rank == PixivRank.Following ->
                     "关注列表暂时没有新作\n去 pixiv 关注一些画师，再回来点右上角刷新"
@@ -145,5 +88,64 @@ fun PixivExploreScreen(
                     "这个榜单暂时没有可显示的作品\npixiv.net 需要 VPN / 代理才能访问，检查网络后点右上角刷新"
             },
         )
+
+        ImmersiveTopBar(
+            scrolled = scrolled,
+            onHeightChange = { topBarHeight = it },
+        ) {
+            LargeTitleHeader(
+                title = rank.title,
+                compact = scrolled,
+                subtitle = buildString {
+                    when {
+                        rank == PixivRank.Following ->
+                            append("关注画师的新作 · 已加载 ${vm.items.size}")
+                        vm.total > 0 -> append("已加载 ${vm.items.size} / ${vm.total}")
+                        else -> append("pixiv.net 插画排行")
+                    }
+                    when {
+                        rank == PixivRank.Following -> Unit
+                        rank.r18 -> append(" · R-18")
+                        loggedIn -> append(" · 已登录")
+                        else -> append(" · 仅全年龄")
+                    }
+                },
+                actions = {
+                    SourceSegmented(
+                        source = SOURCE_PIXIV,
+                        onSourceChange = onSourceChange,
+                        solid = scrolled,
+                    )
+                    GlassIconButton(
+                        icon = Icons.Filled.Refresh,
+                        contentDescription = "刷新",
+                        onClick = { vm.refresh() },
+                        size = 38.dp,
+                    )
+                },
+            )
+            Spacer(Modifier.height(10.dp))
+            ChipRow {
+                PixivRank.entries
+                    .filter { loggedIn || !it.requiresLogin }
+                    .forEach { entry ->
+                        PillChip(
+                            text = entry.title,
+                            selected = entry == rank,
+                            onClick = { if (entry != rank) rank = entry },
+                            solid = scrolled,
+                        )
+                    }
+                if (!loggedIn) {
+                    PillChip(
+                        text = "登录 pixiv 看关注 / R-18",
+                        selected = false,
+                        onClick = onOpenPixivLogin,
+                        solid = scrolled,
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
     }
 }

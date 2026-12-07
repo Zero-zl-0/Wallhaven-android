@@ -79,7 +79,7 @@ class LocalStore(context: Context) {
     /** 最近使用的图片源：下次打开 App 直接回到这个分区。 */
     var imageSource: String
         get() = prefs.getString(KEY_IMAGE_SOURCE, SOURCE_WALLHAVEN)
-            ?.takeIf { it == SOURCE_WALLHAVEN || it == SOURCE_PIXIV || it == SOURCE_PICA }
+            ?.takeIf { it == SOURCE_WALLHAVEN || it == SOURCE_PIXIV }
             ?: SOURCE_WALLHAVEN
         set(value) {
             prefs.edit().putString(KEY_IMAGE_SOURCE, value).apply()
@@ -113,13 +113,25 @@ class LocalStore(context: Context) {
             prefs.edit().putBoolean(KEY_HIDE_RESTRICTED, value).apply()
         }
 
+    /** 深浅色：system / light / dark，默认跟随系统。 */
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, THEME_SYSTEM)
+            ?.takeIf { it == THEME_SYSTEM || it == THEME_LIGHT || it == THEME_DARK }
+            ?: THEME_SYSTEM
+        set(value) {
+            prefs.edit().putString(KEY_THEME_MODE, value).apply()
+        }
+
     private fun save(key: String, list: List<Wallpaper>) {
         prefs.edit().putString(key, json.encodeToString(ListSerializer(Wallpaper.serializer()), list)).apply()
     }
 
     private fun decode(raw: String?): List<Wallpaper> {
         if (raw.isNullOrBlank()) return emptyList()
-        return runCatching { json.decodeFromString<List<Wallpaper>>(raw) }.getOrDefault(emptyList())
+        return runCatching { json.decodeFromString<List<Wallpaper>>(raw) }
+            .getOrDefault(emptyList())
+            // 旧版本可能存进过脏 source（wallhaven 的作者原站地址），读出来先纠正
+            .map { it.withValidSource() }
     }
 
     private companion object {
@@ -132,6 +144,7 @@ class LocalStore(context: Context) {
         const val KEY_PIXIV_SEARCH_HISTORY = "pixiv_search_history"
         const val KEY_IMAGE_SOURCE = "image_source"
         const val KEY_PIXIV_R18 = "pixiv_search_r18"
+        const val KEY_THEME_MODE = "theme_mode"
         const val MAX_HISTORY = 200
         const val MAX_SEARCH_HISTORY = 12
     }

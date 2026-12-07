@@ -1,12 +1,19 @@
 package com.wallhaven.browser.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +21,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +35,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,6 +46,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -46,23 +57,29 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wallhaven.browser.data.SOURCE_PIXIV
-import com.wallhaven.browser.data.SOURCE_PICA
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.ui.theme.Pal
 import dev.chrisbanes.haze.HazeState
@@ -192,21 +209,38 @@ fun PillChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadingIcon: ImageVector? = null,
+    /** 压在图片上时用更实的底色，保证文字看得清。 */
+    solid: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptics = rememberHaptics()
 
     val background by animateColorAsState(
-        if (selected) Pal.Accent.copy(alpha = 0.24f) else Pal.ChipBackground,
+        targetValue = when {
+            solid && selected -> Pal.Accent.copy(alpha = 0.94f)
+            solid -> Pal.Surface.copy(alpha = 0.93f)
+            selected -> Pal.Accent.copy(alpha = 0.24f)
+            else -> Pal.ChipBackground
+        },
         label = "chipBackground",
     )
     val foreground by animateColorAsState(
-        if (selected) Pal.AccentSoft else Pal.LabelSecondary,
+        targetValue = when {
+            solid && selected -> Color.White
+            solid -> Pal.Label
+            selected -> Pal.AccentSoft
+            else -> Pal.LabelSecondary
+        },
         label = "chipForeground",
     )
     val borderColor by animateColorAsState(
-        if (selected) Pal.Accent.copy(alpha = 0.55f) else Pal.ChipBorder,
+        targetValue = when {
+            solid && selected -> Color.Transparent
+            solid -> Pal.Hairline
+            selected -> Pal.Accent.copy(alpha = 0.55f)
+            else -> Pal.ChipBorder
+        },
         label = "chipBorder",
     )
     val press by animateFloatAsState(
@@ -360,39 +394,210 @@ fun tabBarContentPadding(): Dp =
     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 92.dp
 
 /**
+ * 沉浸式顶部（参考 iOS 相册）：标题和按钮本身完全透明，
+ * 下面的图片卡片可以直接透出来；只有内容开始滚动后才补一层很淡的渐隐保证文字可读。
+ * 同时把自身高度回报出去，让第一行卡片正好落在它下面。
+ */
+@Composable
+fun ImmersiveTopBar(
+    scrolled: Boolean,
+    modifier: Modifier = Modifier,
+    onHeightChange: (Dp) -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    val background = MaterialTheme.colorScheme.background
+    val veil by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "topBarVeil",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { onHeightChange(with(density) { it.height.toDp() }) }
+            .drawBehind {
+                if (veil <= 0.01f) return@drawBehind
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to background.copy(alpha = 0.94f * veil),
+                        0.62f to background.copy(alpha = 0.66f * veil),
+                        1f to Color.Transparent,
+                    ),
+                )
+            }
+            .statusBarsPadding(),
+        content = content,
+    )
+}
+
+/**
+ * 玻璃分段控件（iOS 的 UISegmentedControl）：比一排 chip 更省地方，
+ * 选中块用弹簧滑过去。宽度需要由调用方给（[Modifier.width] 或 fillMaxWidth）。
+ */
+@Composable
+fun GlassSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 30.dp,
+    fontSize: TextUnit = 11.5.sp,
+    /** 压在图片上时用更实的轨道，保证选项看得清。 */
+    solid: Boolean = false,
+) {
+    if (options.isEmpty()) return
+    val haptics = rememberHaptics()
+    val background = MaterialTheme.colorScheme.background
+    // 压在图片上时先铺一层几乎不透明的背景，再叠原来的轨道色，
+    // 这样滑块和轨道的对比度和静止时一致。
+    val scrim by animateFloatAsState(
+        targetValue = if (solid) 0.94f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "segmentScrim",
+    )
+    BoxWithConstraints(
+        modifier = modifier
+            .height(height)
+            .clip(CircleShape)
+            .background(background.copy(alpha = scrim))
+            .background(Pal.SegmentTrack)
+            .border(0.8.dp, Pal.ChipBorder, CircleShape)
+            .padding(2.5.dp),
+    ) {
+        val itemWidth = maxWidth / options.size
+        val thumbOffset by animateDpAsState(
+            targetValue = itemWidth * selectedIndex.coerceIn(0, options.lastIndex),
+            animationSpec = spring(dampingRatio = 0.76f, stiffness = 620f),
+            label = "segmentThumb",
+        )
+        Box(
+            Modifier
+                .offset(x = thumbOffset)
+                .width(itemWidth)
+                .fillMaxHeight()
+                .clip(CircleShape)
+                .background(Pal.SegmentThumb)
+                .border(0.6.dp, Pal.ChipBorder, CircleShape),
+        )
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            options.forEachIndexed { index, label ->
+                val selected = index == selectedIndex
+                val interaction = remember(label) { MutableInteractionSource() }
+                val contentColor by animateColorAsState(
+                    targetValue = if (selected) Pal.Label else Pal.LabelSecondary,
+                    animationSpec = spring(dampingRatio = 0.8f, stiffness = 700f),
+                    label = "segmentText",
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .iosClickable(interaction, true, { haptics.select() }) {
+                            if (!selected) onSelect(index)
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = fontSize,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = contentColor,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
  * 图片源切换（wallhaven / pixiv）。
  * 榜单页和搜索页共用，选中的源会记在本机，下次打开还在这个分区。
  */
 @Composable
-fun SourceSwitch(
+fun SourceSegmented(
     source: String,
     onSourceChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    solid: Boolean = false,
+) {
+    GlassSegmented(
+        options = listOf("Wallhaven", "Pixiv"),
+        selectedIndex = if (source == SOURCE_PIXIV) 1 else 0,
+        onSelect = { index -> onSourceChange(if (index == 1) SOURCE_PIXIV else SOURCE_WALLHAVEN) },
+        modifier = modifier.width(136.dp),
+        solid = solid,
+    )
+}
+
+/** 一行可横向滚动的胶囊筛选 / 标签，四个页面统一从这里取。 */
+@Composable
+fun ChipRow(
+    modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 20.dp,
+    content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = horizontalPadding),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+/**
+ * 回到顶部的悬浮圆钮：内容往下滚出一屏后出现，点一下弹回顶部。
+ * 一般压在列表右下角、底部胶囊栏上方。
+ */
+@Composable
+fun ScrollToTopButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val haptics = rememberHaptics()
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
+            scaleIn(
+                initialScale = 0.7f,
+                animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+            ),
+        exit = fadeOut(animationSpec = tween(durationMillis = 140)) +
+            scaleOut(targetScale = 0.7f),
+        modifier = modifier,
     ) {
-        PillChip(
-            text = "Wallhaven",
-            selected = source == SOURCE_WALLHAVEN,
-            onClick = { onSourceChange(SOURCE_WALLHAVEN) },
-        )
-        PillChip(
-            text = "Pixiv",
-            selected = source == SOURCE_PIXIV,
-            onClick = { onSourceChange(SOURCE_PIXIV) },
-        )
-        PillChip(text = "哔咔", selected = source == SOURCE_PICA, onClick = { onSourceChange(SOURCE_PICA) })
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = when (source) { SOURCE_PIXIV -> "pixiv.net"; SOURCE_PICA -> "manhuabika.com"; else -> "wallhaven.cc" },
-            fontSize = 11.sp,
-            color = Pal.LabelTertiary,
-        )
+        Box(
+            modifier = Modifier
+                .pressScale(interaction, pressedScale = 0.88f, dampingRatio = 0.42f, stiffness = 900f)
+                .shadow(
+                    elevation = 14.dp,
+                    shape = CircleShape,
+                    clip = false,
+                    ambientColor = Color.Black.copy(alpha = 0.22f),
+                    spotColor = Color.Black.copy(alpha = 0.26f),
+                )
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Pal.Surface.copy(alpha = 0.94f))
+                .border(0.8.dp, Pal.Hairline, CircleShape)
+                .iosClickable(interaction, true, { haptics.light() }, onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowUp,
+                contentDescription = "回到顶部",
+                tint = Pal.Label,
+                modifier = Modifier.size(22.dp),
+            )
+        }
     }
 }
 
@@ -409,7 +614,7 @@ fun SearchField(
         modifier = modifier
             .height(46.dp)
             .clip(CircleShape)
-            .background(Pal.Field)
+            .background(Pal.Field.copy(alpha = 0.84f))
             .border(0.8.dp, Pal.Hairline, CircleShape)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -465,18 +670,30 @@ fun SearchField(
     }
 }
 
+/**
+ * 透明大标题：没有底板，只靠文字阴影托底，
+ * 所以往上滚动的图片卡片可以一直透到标题和按钮下面。
+ * [compact] 为 true（内容已经滚上来）时收起副标题，别让字压在图片上。
+ */
 @Composable
 fun LargeTitleHeader(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val shadowColor = Pal.TitleShadow
+    val subtitleAlpha by animateFloatAsState(
+        targetValue = if (compact) 0f else 1f,
+        animationSpec = tween(durationMillis = 180),
+        label = "subtitleAlpha",
+    )
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 8.dp),
+            .padding(start = 20.dp, end = 14.dp, top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -491,19 +708,28 @@ fun LargeTitleHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    shadow = Shadow(
+                        color = shadowColor,
+                        offset = Offset(0f, 1f),
+                        blurRadius = 10f,
+                    ),
+                ),
                 color = Pal.Label,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        shadow = Shadow(color = shadowColor, blurRadius = 8f),
+                    ),
                     color = Pal.LabelSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.alpha(subtitleAlpha),
                 )
             }
         }

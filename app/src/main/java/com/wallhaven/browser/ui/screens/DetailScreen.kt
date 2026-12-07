@@ -16,6 +16,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -23,6 +25,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,8 +41,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Favorite
@@ -154,6 +156,8 @@ fun DetailScreen(
     var activeDownloadId by remember(itemKey) { mutableStateOf<Long?>(null) }
     var activeDownloadKey by remember(itemKey) { mutableStateOf<String?>(null) }
     var panelVisible by remember(itemKey) { mutableStateOf(true) }
+    // 详情面板默认只露下载 / 原站两个按钮，点「展开」才露出分辨率、标签这些
+    var panelExpanded by remember(itemKey) { mutableStateOf(false) }
     val haptics = rememberHaptics()
     val scrimAlpha by animateFloatAsState(
         targetValue = if (panelVisible) 1f else 0f,
@@ -342,23 +346,10 @@ fun DetailScreen(
                     }
                 }
                 else -> {
-                    if (item.isPixiv || item.isPica) {
+                    if (item.isPixiv) {
                         Column(Modifier.fillMaxSize().background(Color.Black)) {
                             LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 180.dp)) {
-                                if (item.isPica && vm.picaChapters.isNotEmpty()) {
-                                    item {
-                                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            vm.picaChapters.forEach { chapter ->
-                                                Button(onClick = { vm.loadPicaChapter(chapter.id) }) { Text(chapter.title, maxLines = 1) }
-                                            }
-                                        }
-                                    }
-                                }
-                                if (item.isPixiv) {
-                                    items(vm.pages) { p -> AsyncImage(model = p.original.ifBlank { p.preview }, contentDescription = item.displayTitle, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
-                                } else {
-                                    items(vm.picaPages) { p -> AsyncImage(model = p, contentDescription = item.displayTitle, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
-                                }
+                                items(vm.pages) { p -> AsyncImage(model = p.original.ifBlank { p.preview }, contentDescription = item.displayTitle, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth()) }
                             }
                         }
                         // 共用下方详情操作面板
@@ -619,7 +610,7 @@ fun DetailScreen(
             }
         }
 
-        // 底部玻璃信息卡：点图片可收起/展开
+        // 底部玻璃信息卡：默认只显示下载 / 原站，点上面的「展开」看详情；点图片可整体收起/展开
         item?.let { wallpaper ->
             AnimatedVisibility(
                 visible = panelVisible,
@@ -627,20 +618,41 @@ fun DetailScreen(
                 enter = slideInVertically(initialOffsetY = { it }) + fadeIn(),
                 exit = slideOutVertically(targetOffsetY = { it }) + fadeOut(),
             ) {
-                GlassSurface(
+                Column(
                     modifier = Modifier
-                        .navigationBarsPadding()
-                        .padding(horizontal = 12.dp, vertical = 12.dp)
                         .fillMaxWidth()
-                        // 面板本身吃掉点击：点空白处不会穿透到图片层去隐藏界面
-                        .pointerInput(Unit) { detectTapGestures { } },
-                    shape = RoundedCornerShape(30.dp),
-                    blurRadius = 40.dp,
-                    tint = Color(0x1AFFFFFF),
-                    backgroundColor = Pal.GlassCard,
-                    overlay = Pal.GlassCardOverlay,
+                        .navigationBarsPadding()
+                        .padding(bottom = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    // 卡片上方的小药丸：展开 / 收起
+                    PanelToggle(
+                        expanded = panelExpanded,
+                        onClick = {
+                            panelExpanded = !panelExpanded
+                            haptics.light()
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    GlassSurface(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .fillMaxWidth()
+                            // 面板本身吃掉点击：点空白处不会穿透到图片层去隐藏界面
+                            .pointerInput(Unit) { detectTapGestures { } },
+                        shape = RoundedCornerShape(30.dp),
+                        blurRadius = 40.dp,
+                        tint = Color(0x1AFFFFFF),
+                        backgroundColor = Pal.GlassCard,
+                        overlay = Pal.GlassCardOverlay,
+                    ) {
                 Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp)) {
+                    AnimatedVisibility(
+                        visible = panelExpanded,
+                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(),
+                    ) {
+                    Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -767,6 +779,8 @@ fun DetailScreen(
                         }
                     }
                     Spacer(Modifier.height(14.dp))
+                    }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.weight(1f)) {
                             IosButton(
@@ -814,11 +828,12 @@ fun DetailScreen(
                     }
                     }
                 }
+                    }
+                }
             }
 
             // 面板收起后只提示「轻点显示」，不再放按钮（点图片即可恢复）
         }
-    }
 
     pendingBookmark?.let { target ->
         PixivBookmarkDialog(
@@ -844,6 +859,40 @@ fun DetailScreen(
 
 /** 详情页下载按钮的四种状态。 */
 private enum class DownloadUi { IDLE, RUNNING, DONE, FAILED }
+
+/** 信息卡上方的「展开 / 收起」小药丸。 */
+@Composable
+private fun PanelToggle(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = modifier
+            .pressScale(interaction, pressedScale = 0.9f, dampingRatio = 0.42f, stiffness = 900f)
+            .clip(CircleShape)
+            .background(Color(0x66000000))
+            .border(0.8.dp, Color(0x33FFFFFF), CircleShape)
+            .iosClickable(interaction, true, null, onClick)
+            .padding(start = 7.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(15.dp),
+        )
+        Spacer(Modifier.width(1.dp))
+        Text(
+            text = if (expanded) "收起" else "展开",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
+    }
+}
 
 /** 等存储权限时先记住要下的是哪一页。 */
 private data class PendingDownload(val item: Wallpaper, val page: Int, val url: String)

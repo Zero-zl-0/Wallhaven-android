@@ -11,9 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.wallhaven.browser.data.ApiKeyStore
 import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.data.PixivApi
-import com.wallhaven.browser.data.SOURCE_PICA
-import com.wallhaven.browser.data.PicaApi
 import com.wallhaven.browser.data.PixivPageUrls
+import com.wallhaven.browser.data.PixivUserProfile
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
 import com.wallhaven.browser.data.SearchResponse
@@ -647,6 +646,17 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
     var query by mutableStateOf("")
         private set
 
+    /** keyword / artworkId / userId */
+    var searchMode by mutableStateOf("keyword")
+        private set
+
+    /** all / illust / manga */
+    var category by mutableStateOf("all")
+        private set
+
+    var authorProfile by mutableStateOf<PixivUserProfile?>(null)
+        private set
+
     /** date_d 最新 / date 最早 / popular_d 热门 */
     var order by mutableStateOf("date_d")
         private set
@@ -668,21 +678,61 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
     override suspend fun fetchPage(page: Int, seed: String?): SearchResponse {
         val keyword = query
         if (keyword.isBlank()) {
-            if (page == 1) relatedTags = emptyList()
+            if (page == 1) {
+                relatedTags = emptyList()
+                authorProfile = null
+            }
             return SearchResponse()
         }
-        val result = PixivApi.search(keyword, order, page, r18)
-        if (page == 1) relatedTags = result.relatedTags
-        return result.response
+        return when (searchMode) {
+            "artworkId" -> {
+                if (page == 1) {
+                    relatedTags = emptyList()
+                    authorProfile = null
+                    PixivApi.illustByInput(keyword, r18)
+                } else {
+                    SearchResponse(meta = com.wallhaven.browser.data.Meta(currentPage = page, lastPage = 1))
+                }
+            }
+            "userId" -> {
+                if (page == 1) {
+                    relatedTags = emptyList()
+                    authorProfile = PixivApi.userProfile(keyword)
+                }
+                PixivApi.userWorks(keyword, page, category, r18, seed)
+            }
+            else -> {
+                if (page == 1) authorProfile = null
+                val result = PixivApi.search(keyword, order, page, r18, category)
+                if (page == 1) relatedTags = result.relatedTags
+                result.response
+            }
+        }
     }
 
-    fun submit(newQuery: String? = null) {
+    fun submit(newQuery: String? = null, modeOverride: String? = null) {
+        if (modeOverride != null) searchMode = modeOverride
         if (newQuery != null) query = newQuery.trim()
         if (query.isNotBlank()) {
             store.addPixivSearchHistory(query)
             searchHistory = store.pixivSearchHistory()
         }
         refresh()
+    }
+
+    fun updateSearchMode(value: String) {
+        if (searchMode == value) return
+        searchMode = value
+        relatedTags = emptyList()
+        authorProfile = null
+        if (query.isNotBlank()) refresh()
+    }
+
+    fun updateCategory(value: String) {
+        if (category == value) return
+        category = value
+        relatedTags = emptyList()
+        if (query.isNotBlank()) refresh()
     }
 
     fun clearSearchHistory() {
@@ -693,7 +743,7 @@ class PixivSearchViewModel(app: Application) : PagedViewModel(app) {
     fun updateOrder(value: String) {
         if (order == value) return
         order = value
-        if (query.isNotBlank()) refresh()
+        if (query.isNotBlank() && searchMode == "keyword") refresh()
     }
 
     fun updateR18(value: Boolean) {
@@ -724,11 +774,6 @@ class DetailViewModel(
     /** pixiv 多图作品的每一页地址；wallhaven 恒为空。 */
     var pages by mutableStateOf<List<PixivPageUrls>>(emptyList())
         private set
-    var picaChapters by mutableStateOf<List<com.wallhaven.browser.data.PicaChapter>>(emptyList())
-        private set
-    var picaPages by mutableStateOf<List<String>>(emptyList())
-        private set
-    fun loadPicaChapter(chapterId: String) { viewModelScope.launch { runCatching { PicaApi.pages(itemId, chapterId) }.onSuccess { picaPages = it } } }
 
     var isLoading by mutableStateOf(true)
         private set
@@ -748,13 +793,6 @@ class DetailViewModel(
                     val detail = PixivApi.illust(itemId)
                     item = detail.item
                     pages = detail.pages
-                } else if (source == SOURCE_PICA) {
-                    val (comic, chapters) = PicaApi.comic(itemId)
-                    picaChapters = chapters
-                    item = Wallpaper(source = source, id = comic.id, title = comic.title, authorName = comic.author,
-                        path = comic.cover, originalUrl = comic.cover, thumbs = com.wallhaven.browser.data.Thumbs(original = comic.cover, large = comic.cover, small = comic.cover),
-                        pageCount = chapters.size.coerceAtLeast(1), illustType = 1)
-                    chapters.firstOrNull()?.let { loadPicaChapter(it.id) }
                 } else {
                     item = WallhavenApi.wallpaper(itemId)
                     pages = emptyList()

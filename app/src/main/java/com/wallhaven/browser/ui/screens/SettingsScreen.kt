@@ -2,6 +2,7 @@ package com.wallhaven.browser.ui.screens
 
 import android.widget.Toast
 import android.app.Application
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -39,10 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,7 +64,12 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.imageLoader
 import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.data.SOURCE_PIXIV
+import com.wallhaven.browser.data.THEME_DARK
+import com.wallhaven.browser.data.THEME_LIGHT
+import com.wallhaven.browser.data.THEME_SYSTEM
 import com.wallhaven.browser.data.UpdateChecker
+import com.wallhaven.browser.ui.components.GlassSegmented
+import com.wallhaven.browser.ui.components.ImmersiveTopBar
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.ListDivider
 import com.wallhaven.browser.ui.components.ListGroup
@@ -90,6 +97,8 @@ fun SettingsScreen(
     account: AccountViewModel,
     pixivAccount: PixivAccountViewModel,
     source: String,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
     onOpenHistory: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenLogin: () -> Unit,
@@ -123,14 +132,21 @@ fun SettingsScreen(
         val metrics = context.resources.displayMetrics
         DeviceProfile.fromPixels(metrics.widthPixels, metrics.heightPixels)
     }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        LargeTitleHeader(title = "设置", subtitle = "所有数据都留在本机，不收集、不上传")
-        Spacer(Modifier.height(14.dp))
+    val scrollState = rememberScrollState()
+    var topBarHeight by remember { mutableStateOf(0.dp) }
+    var scrolled by remember { mutableStateOf(false) }
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value }.collect { scrolled = it > 6 }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(scrollState)
+                .padding(top = topBarHeight),
+        ) {
+            Spacer(Modifier.height(14.dp))
 
         SectionCaption("Wallhaven 账号")
         ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
@@ -253,6 +269,49 @@ fun SettingsScreen(
                 showChevron = true,
                 onClick = { openUrl(context, "https://www.pixiv.net") },
             )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        SectionCaption("外观")
+        ListGroup(modifier = Modifier.padding(horizontal = 16.dp)) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 13.dp)) {
+                Text(
+                    text = "深浅色",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Pal.Label,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = when (themeMode) {
+                        THEME_LIGHT -> "固定浅色，不跟随系统"
+                        THEME_DARK -> "固定深色，不跟随系统"
+                        else -> "跟着系统的深浅色自动切换"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Pal.LabelTertiary,
+                )
+                Spacer(Modifier.height(10.dp))
+                GlassSegmented(
+                    options = listOf("跟随系统", "浅色", "深色"),
+                    selectedIndex = when (themeMode) {
+                        THEME_LIGHT -> 1
+                        THEME_DARK -> 2
+                        else -> 0
+                    },
+                    onSelect = { index ->
+                        onThemeModeChange(
+                            when (index) {
+                                1 -> THEME_LIGHT
+                                2 -> THEME_DARK
+                                else -> THEME_SYSTEM
+                            },
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    height = 36.dp,
+                    fontSize = 12.5.sp,
+                )
+            }
         }
 
         Spacer(Modifier.height(16.dp))
@@ -473,6 +532,19 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(tabBarContentPadding()))
+        }
+
+        ImmersiveTopBar(
+            scrolled = scrolled,
+            onHeightChange = { topBarHeight = it },
+        ) {
+            LargeTitleHeader(
+                title = "设置",
+                subtitle = "所有数据都留在本机，不收集、不上传",
+                compact = scrolled,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
     }
 
     if (showUpdate) {

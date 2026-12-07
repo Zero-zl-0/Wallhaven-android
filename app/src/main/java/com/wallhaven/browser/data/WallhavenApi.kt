@@ -64,14 +64,16 @@ object WallhavenApi {
         if (sorting == "toplist") builder.addQueryParameter("topRange", topRange)
         if (!seed.isNullOrBlank()) builder.addQueryParameter("seed", seed)
         if (apiKey.isNotBlank()) builder.addQueryParameter("apikey", apiKey)
-        execute<SearchResponse>(builder.build())
+        execute<SearchResponse>(builder.build()).let { response ->
+            response.copy(data = response.data.map { it.withValidSource() })
+        }
     }
 
     suspend fun wallpaper(id: String, apiKey: String = ApiKeyStore.key): Wallpaper =
         withContext(Dispatchers.IO) {
             val builder = baseUrl("api/v1/w/$id")
             if (apiKey.isNotBlank()) builder.addQueryParameter("apikey", apiKey)
-            execute<SingleResponse>(builder.build()).data
+            execute<SingleResponse>(builder.build()).data.withValidSource()
         }
 
     private fun baseUrl(path: String): HttpUrl.Builder =

@@ -6,7 +6,11 @@ import kotlinx.serialization.Serializable
 /** 目前支持的两个图片源。 */
 const val SOURCE_WALLHAVEN = "wallhaven"
 const val SOURCE_PIXIV = "pixiv"
-const val SOURCE_PICA = "pica"
+
+/** 深浅色：跟随系统 / 强制浅色 / 强制深色。 */
+const val THEME_SYSTEM = "system"
+const val THEME_LIGHT = "light"
+const val THEME_DARK = "dark"
 
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "avif")
 
@@ -73,19 +77,17 @@ data class ImageItem(
 ) {
     val isPixiv: Boolean
         get() = source == SOURCE_PIXIV
-    val isPica: Boolean
-        get() = source == SOURCE_PICA
 
     /** 收藏/下载/路由用的全局唯一 key：wallhaven 保持原来的 id，避免旧记录失效。 */
     val uid: String
-        get() = if (isPixiv || isPica) "$source:$id" else id
+        get() = if (isPixiv) "$SOURCE_PIXIV:$id" else id
 
     val sourceLabel: String
-        get() = when (source) { SOURCE_PIXIV -> "PIXIV"; SOURCE_PICA -> "哔咔"; else -> "WALLHAVEN" }
+        get() = if (isPixiv) "PIXIV" else "WALLHAVEN"
 
     /** 打开网页版的地址。 */
     val webUrl: String
-        get() = when (source) { SOURCE_PIXIV -> "https://www.pixiv.net/artworks/$id"; SOURCE_PICA -> "https://manhuabika.com/"; else -> shortUrl.ifBlank { url } }
+        get() = if (isPixiv) "https://www.pixiv.net/artworks/$id" else shortUrl.ifBlank { url }
 
     val aspect: Float
         get() = if (dimensionX > 0 && dimensionY > 0) dimensionX.toFloat() / dimensionY.toFloat() else 16f / 9f
@@ -133,10 +135,10 @@ data class ImageItem(
 
     /** 列表/历史里做主标题用：pixiv 用作品名，wallhaven 用分辨率。 */
     val displayTitle: String
-        get() = if (isPixiv || isPica) title.ifBlank { displayResolution } else displayResolution
+        get() = if (isPixiv) title.ifBlank { displayResolution } else displayResolution
 
     val thumbUrl: String
-        get() = if (isPixiv || isPica) {
+        get() = if (isPixiv) {
             thumbs.small.ifBlank { thumbs.original.ifBlank { thumbs.large } }
         } else {
             thumbs.large.ifBlank { thumbs.original.ifBlank { thumbs.small } }
@@ -211,6 +213,15 @@ data class ImageItem(
 
 /** 兼容旧代码：以前整个 App 都把这个类型叫 Wallpaper。 */
 typealias Wallpaper = ImageItem
+
+/**
+ * wallhaven 接口里的 `source` 是「作者原站地址」（例如 https://www.artstation.com/xxx），
+ * 跟我们用来区分图源的 [ImageItem.source] 同名，反序列化时会把这条 URL 写进 source。
+ * 一旦发生，详情页路由就变成 `detail/https://…` 匹配不到直接崩，所以统一纠正回 wallhaven。
+ * 本地收藏/历史里已经存下的脏数据也用它兜一下。
+ */
+fun ImageItem.withValidSource(): ImageItem =
+    if (source == SOURCE_WALLHAVEN || source == SOURCE_PIXIV) this else copy(source = SOURCE_WALLHAVEN)
 
 @Serializable
 data class Thumbs(

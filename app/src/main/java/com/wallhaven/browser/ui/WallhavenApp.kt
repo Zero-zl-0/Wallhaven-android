@@ -3,6 +3,7 @@ package com.wallhaven.browser.ui
 import android.app.Application
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,6 +44,8 @@ import androidx.navigation.navArgument
 import com.wallhaven.browser.data.LocalStore
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
+import com.wallhaven.browser.data.THEME_DARK
+import com.wallhaven.browser.data.THEME_LIGHT
 import com.wallhaven.browser.data.Wallpaper
 import com.wallhaven.browser.ui.components.GlassTabBar
 import com.wallhaven.browser.ui.components.LocalHazeState
@@ -60,6 +63,7 @@ import com.wallhaven.browser.ui.screens.PixivLoginScreen
 import com.wallhaven.browser.ui.screens.SearchScreen
 import com.wallhaven.browser.ui.screens.SettingsScreen
 import com.wallhaven.browser.ui.screens.SimilarScreen
+import com.wallhaven.browser.ui.theme.WallhavenTheme
 import com.wallhaven.browser.ui.vm.AccountViewModel
 import com.wallhaven.browser.ui.vm.LibraryViewModel
 import com.wallhaven.browser.ui.vm.PixivAccountViewModel
@@ -81,11 +85,38 @@ private const val ROUTE_DETAIL = "detail"
 fun WallhavenApp() {
     val context = LocalContext.current
     val app = context.applicationContext as Application
+    val store = remember(app) { LocalStore(app) }
+    // 深浅色：跟随系统 / 浅色 / 深色，选择记在本机，改了立刻生效
+    var themeMode by remember { mutableStateOf(store.themeMode) }
+    val darkTheme = when (themeMode) {
+        THEME_LIGHT -> false
+        THEME_DARK -> true
+        else -> isSystemInDarkTheme()
+    }
+    WallhavenTheme(darkTheme = darkTheme) {
+        WallhavenAppContent(
+            store = store,
+            themeMode = themeMode,
+            onThemeModeChange = { next ->
+                themeMode = next
+                store.themeMode = next
+            },
+        )
+    }
+}
+
+@Composable
+private fun WallhavenAppContent(
+    store: LocalStore,
+    themeMode: String,
+    onThemeModeChange: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val app = context.applicationContext as Application
     val library: LibraryViewModel = viewModel(factory = LibraryViewModel.factory(app))
     val account: AccountViewModel = viewModel(factory = AccountViewModel.factory(app))
     val pixivAccount: PixivAccountViewModel = viewModel(factory = PixivAccountViewModel.factory(app))
     val previews = remember(app) { PreviewSettings(LocalStore(app)) }
-    val store = remember(app) { LocalStore(app) }
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -101,7 +132,8 @@ fun WallhavenApp() {
     }
 
     val openItem: (Wallpaper) -> Unit = { item ->
-        navController.navigate("$ROUTE_DETAIL/${item.source}/${item.id}")
+        // id 里万一带 / 之类的字符会把路由切碎（之前 wallhaven 的 source 串成 URL 时就崩过），这里统一转义
+        navController.navigate("$ROUTE_DETAIL/${item.source}/" + Uri.encode(item.id))
     }
 
     val tabs = listOf(
@@ -189,6 +221,8 @@ fun WallhavenApp() {
                         account = account,
                         pixivAccount = pixivAccount,
                         source = source,
+                        themeMode = themeMode,
+                        onThemeModeChange = onThemeModeChange,
                         onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                         onOpenLogs = { navController.navigate(ROUTE_LOGS) },
                         onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
@@ -220,7 +254,7 @@ fun WallhavenApp() {
                         library = library,
                         onBack = { navController.popBackStack() },
                         onOpenWallpaper = { id ->
-                            navController.navigate("$ROUTE_DETAIL/$SOURCE_WALLHAVEN/$id")
+                            navController.navigate("$ROUTE_DETAIL/$SOURCE_WALLHAVEN/" + Uri.encode(id))
                         },
                     )
                 }
@@ -263,7 +297,7 @@ fun WallhavenApp() {
                             }
                         },
                         onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
-                        onOpenSimilar = { id -> navController.navigate("similar/$id") },
+                        onOpenSimilar = { id -> navController.navigate("similar/" + Uri.encode(id)) },
                         onOpenPixivLogin = { navController.navigate(ROUTE_PIXIV_LOGIN) },
                     )
                 }
@@ -274,14 +308,13 @@ fun WallhavenApp() {
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(180.dp)
+                        .height(190.dp)
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    Color.Transparent,
-                                    MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
-                                    MaterialTheme.colorScheme.background,
-                                ),
+                                0f to Color.Transparent,
+                                0.45f to MaterialTheme.colorScheme.background.copy(alpha = 0.62f),
+                                0.75f to MaterialTheme.colorScheme.background.copy(alpha = 0.94f),
+                                1f to MaterialTheme.colorScheme.background,
                             ),
                         ),
                 )

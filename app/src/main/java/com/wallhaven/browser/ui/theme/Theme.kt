@@ -1,5 +1,8 @@
 package com.wallhaven.browser.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,12 +14,16 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 
 /**
  * 设计令牌。深色/浅色各一套，默认跟随系统；App 内所有颜色都从这里取。
@@ -46,6 +53,11 @@ data class WhTokens(
     val purple: Color,
     val chipBackground: Color,
     val chipBorder: Color,
+    /** 分段控件（Wallhaven / Pixiv、本地 / 账号）的轨道与滑块。 */
+    val segmentTrack: Color,
+    val segmentThumb: Color,
+    /** 透明标题压在图片上时的文字阴影，保证浅色图片上也看得清。 */
+    val titleShadow: Color,
     val overlayButtonBackground: Color,
     val overlayButtonBorder: Color,
     val overlayButtonIcon: Color,
@@ -81,6 +93,9 @@ private val DarkTokens = WhTokens(
     purple = Color(0xFFBF5AF2),
     chipBackground = Color(0x14FFFFFF),
     chipBorder = Color(0x1AFFFFFF),
+    segmentTrack = Color(0x1FFFFFFF),
+    segmentThumb = Color(0x3DFFFFFF),
+    titleShadow = Color(0x99000000),
     overlayButtonBackground = Color(0x66000000),
     overlayButtonBorder = Color(0x38FFFFFF),
     overlayButtonIcon = Color(0xFFFFFFFF),
@@ -101,8 +116,9 @@ private val LightTokens = WhTokens(
     glassTint = Color(0x9EFFFFFF),
     glassBackground = Color(0xF2F7F7FB),
     glassOverlay = Color(0x80FFFFFF),
-    glassCardOverlay = Color(0xF0FAFAFC),
-    glassCardBackground = Color(0xEFFFFFFF),
+    // 浅色下的信息卡也要能透出后面的图片：底色 + 一层白纱，别铺成一块实心白板
+    glassCardOverlay = Color(0xB3FFFFFF),
+    glassCardBackground = Color(0xCCFFFFFF),
     label = Color(0xFF0B0B10),
     secondaryLabel = Color(0xFF6C6C75),
     tertiaryLabel = Color(0xFF9A9AA4),
@@ -116,6 +132,9 @@ private val LightTokens = WhTokens(
     purple = Color(0xFFAF52DE),
     chipBackground = Color(0x0D000000),
     chipBorder = Color(0x14000000),
+    segmentTrack = Color(0x14000000),
+    segmentThumb = Color(0xFFFFFFFF),
+    titleShadow = Color(0x33FFFFFF),
     overlayButtonBackground = Color(0xF2FFFFFF),
     overlayButtonBorder = Color(0x24000000),
     overlayButtonIcon = Color(0xFF0B0B10),
@@ -177,6 +196,12 @@ object Pal {
         @Composable @ReadOnlyComposable get() = LocalWhTokens.current.chipBackground
     val ChipBorder: Color
         @Composable @ReadOnlyComposable get() = LocalWhTokens.current.chipBorder
+    val SegmentTrack: Color
+        @Composable @ReadOnlyComposable get() = LocalWhTokens.current.segmentTrack
+    val SegmentThumb: Color
+        @Composable @ReadOnlyComposable get() = LocalWhTokens.current.segmentThumb
+    val TitleShadow: Color
+        @Composable @ReadOnlyComposable get() = LocalWhTokens.current.titleShadow
     val OverlayButtonBackground: Color
         @Composable @ReadOnlyComposable get() = LocalWhTokens.current.overlayButtonBackground
     val OverlayButtonBorder: Color
@@ -266,7 +291,7 @@ object AppShapes {
 }
 
 /**
- * 默认跟随系统深浅色；[darkTheme] 可强制指定。
+ * 默认跟随系统深浅色；[darkTheme] 可强制指定（设置页的手动切换用它）。
  */
 @Composable
 fun WallhavenTheme(
@@ -275,6 +300,20 @@ fun WallhavenTheme(
 ) {
     val tokens = if (darkTheme) DarkTokens else LightTokens
     val scheme = if (darkTheme) darkScheme(tokens) else lightScheme(tokens)
+
+    // 手动切深浅色时，状态栏 / 导航栏的图标颜色也要跟着换，否则浅色界面配白图标会看不见
+    val view = LocalView.current
+    val context = LocalContext.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = context.findActivity()?.window ?: return@SideEffect
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !darkTheme
+                isAppearanceLightNavigationBars = !darkTheme
+            }
+        }
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(LocalWhTokens provides tokens) {
         MaterialTheme(
             colorScheme = scheme,
@@ -283,4 +322,14 @@ fun WallhavenTheme(
             content = content,
         )
     }
+}
+
+/** Compose 里拿到的 Context 可能被包了几层，找真正的 Activity。 */
+private fun Context.findActivity(): Activity? {
+    var current: Context? = this
+    while (current is ContextWrapper) {
+        if (current is Activity) return current
+        current = current.baseContext
+    }
+    return current as? Activity
 }

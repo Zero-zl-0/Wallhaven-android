@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import com.wallhaven.browser.ui.WallhavenApp
-import com.wallhaven.browser.ui.theme.WallhavenTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -13,9 +12,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            WallhavenTheme {
-                WallhavenApp()
-            }
+            // 主题在 WallhavenApp 里套：设置页可以手动切「跟随系统 / 浅色 / 深色」
+            WallhavenApp()
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.shape.CircleShape
@@ -303,34 +304,67 @@ fun FeedGrid(
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
+    contentTopPadding: Dp = 4.dp,
     contentBottomPadding: Dp = 24.dp,
     emptyText: String = "这里还没有内容",
     showFavorite: Boolean = true,
     initialIndex: Int = 0,
     initialOffset: Int = 0,
     onScrollChanged: ((Int, Int) -> Unit)? = null,
+    /** 内容是否已经离开顶部：用来决定透明标题条要不要压一层渐隐。 */
+    onScrolledChange: ((Boolean) -> Unit)? = null,
+    /** 跟着卡片一起滚走的顶部内容（例如搜索框、收藏页的常用标签）。 */
+    header: (@Composable () -> Unit)? = null,
+    /** 把网格状态交出去，页面就能自己把列表滚回顶部。 */
+    onReady: ((LazyStaggeredGridState) -> Unit)? = null,
 ) {
+    val headerItem = header
+    val gridState = rememberLazyStaggeredGridState(
+        initialFirstVisibleItemIndex = initialIndex,
+        initialFirstVisibleItemScrollOffset = initialOffset,
+    )
+    if (onReady != null) {
+        LaunchedEffect(gridState) { onReady(gridState) }
+    }
+    if (onScrollChanged != null || onScrolledChange != null) {
+        LaunchedEffect(gridState) {
+            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+                .collect { (index, offset) ->
+                    onScrollChanged?.invoke(index, offset)
+                    onScrolledChange?.invoke(index > 0 || offset > 6)
+                }
+        }
+    }
+
     if (items.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when {
-                isLoading -> LoadingState()
-                error != null -> ErrorPanel(error, onRetry)
-                else -> EmptyState(emptyText)
+        LaunchedEffect(Unit) { onScrolledChange?.invoke(false) }
+        Column(modifier.fillMaxSize()) {
+            if (headerItem != null) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = contentTopPadding),
+                ) {
+                    headerItem()
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(top = if (headerItem == null) contentTopPadding else 0.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                when {
+                    isLoading -> LoadingState()
+                    error != null -> ErrorPanel(error, onRetry)
+                    else -> EmptyState(emptyText)
+                }
             }
         }
         return
     }
 
-    val gridState = rememberLazyStaggeredGridState(
-        initialFirstVisibleItemIndex = initialIndex,
-        initialFirstVisibleItemScrollOffset = initialOffset,
-    )
-    if (onScrollChanged != null) {
-        LaunchedEffect(gridState) {
-            snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
-                .collect { (index, offset) -> onScrollChanged(index, offset) }
-        }
-    }
     val shouldLoadMore by remember {
         androidx.compose.runtime.derivedStateOf {
             val info = gridState.layoutInfo
@@ -345,11 +379,21 @@ fun FeedGrid(
     LazyVerticalStaggeredGrid(
         state = gridState,
         columns = StaggeredGridCells.Adaptive(150.dp),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = contentBottomPadding),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            end = 16.dp,
+            top = contentTopPadding,
+            bottom = contentBottomPadding,
+        ),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalItemSpacing = 10.dp,
         modifier = modifier.fillMaxSize(),
     ) {
+        if (headerItem != null) {
+            item(span = StaggeredGridItemSpan.FullLine) {
+                headerItem()
+            }
+        }
         items(items, key = { it.id }) { wallpaper ->
             WallpaperCard(
                 wallpaper = wallpaper,

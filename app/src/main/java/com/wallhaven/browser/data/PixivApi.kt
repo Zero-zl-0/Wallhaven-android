@@ -50,6 +50,16 @@ data class PixivSearchResult(
     val relatedTags: List<Pair<String, String>> = emptyList(),
 )
 
+/** pixiv 作者资料，作者 ID 搜索和作者作品列表共用。 */
+data class PixivUserProfile(
+    val userId: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val comment: String = "",
+    val following: Int = 0,
+    val followers: Int = 0,
+)
+
 /**
  * pixiv 网页版（www.pixiv.net）的公共接口客户端。
  *
@@ -143,22 +153,38 @@ object PixivApi {
         order: String = "date_d",
         page: Int = 1,
         r18: Boolean = false,
+        category: String = "all",
     ): PixivSearchResult = withContext(Dispatchers.IO) {
         val keyword = word.trim()
         if (keyword.isBlank()) return@withContext PixivSearchResult()
-        val url = "$BASE/ajax/search/artworks".toHttpUrl().newBuilder()
+        val endpoint = when (category) {
+            "illust" -> "illustrations"
+            "manga" -> "manga"
+            else -> "artworks"
+        }
+        val apiType = when (category) {
+            "illust" -> "illust_and_ugoira"
+            "manga" -> "manga"
+            else -> "all"
+        }
+        val url = "$BASE/ajax/search/$endpoint".toHttpUrl().newBuilder()
             .addPathSegment(keyword)
             .addQueryParameter("word", keyword)
             .addQueryParameter("order", order)
             .addQueryParameter("mode", if (r18) "r18" else "all")
             .addQueryParameter("p", page.toString())
             .addQueryParameter("s_mode", "s_tag_full")
-            .addQueryParameter("type", "all")
+            .addQueryParameter("type", apiType)
             .addQueryParameter("lang", "zh")
             .build()
         val root = fetch(url).asObject() ?: throw PixivApiException(200, "搜索返回格式异常")
         val body = root["body"].asObject() ?: JsonObject(emptyMap())
-        val illustManga = body["illustManga"].asObject() ?: JsonObject(emptyMap())
+        val resultKey = when (category) {
+            "illust" -> "illust"
+            "manga" -> "manga"
+            else -> "illustManga"
+        }
+        val illustManga = body[resultKey].asObject() ?: JsonObject(emptyMap())
 
         val translations = buildMap {
             body["tagTranslation"].asObject()?.forEach { (tag, value) ->
@@ -195,6 +221,102 @@ object PixivApi {
                 ),
             ),
             relatedTags = related,
+        )
+    }
+
+    /** 通过用户 ID 获取作者资料。 */
+    suspend fun userProfile(rawUserId: String): PixivUserProfile = withContext(Dispatchers.IO) {
+        val userId = extractNumericId(rawUserId, "users")
+            ?: throw PixivApiException(400, "请输入有效的 pixiv 作者 ID")
+        val url = "$BASE/ajax/user/$userId".toHttpUrl().newBuilder()
+            .addQueryParameter("full", "1")
+            .addQueryParameter("lang", "zh")
+            .build()
+        val root = fetch(url).asObject() ?: throw PixivApiException(200, "作者资料返回格式异常")
+        val body = root["body"].asObject() ?: throw PixivApiException(404, "找不到这个 pixiv 作者")
+        PixivUserProfile(
+            userId = body["userId"].str().ifBlank { userId },
+            name = body["name"].str().ifBlank { "pixiv 用户 $userId" },
+            avatarUrl = body["imageBig"].str().ifBlank { body["image"].str() },
+            comment = body["comment"].str(),
+            following = body["following"].int(),
+            followers = body["follower"].int().takeIf { it > 0 } ?: body["followers"].int(),
+        )
+    }
+
+    /**
+     * 按作者 ID 分页读取作品。Pixiv 作者页先返回作品 ID，再批量返回作品卡片数据；
+     * [seed] 保存 ID 列表，避免每次翻页都重新请求完整作者作品清单。
+     */
+    suspend fun userWorks(
+        rawUserId: String,
+        page: Int,
+        category: String,
+        r18: Boolean,
+        seed: String? = null,
+    ): SearchResponse = withContext(Dispatchers.IO) {
+        val userId = extractNumericId(rawUserId, "users")
+            ?: throw PixivApiException(400, "请输入有效的 pixiv 作者 ID")
+        val pageSize = 30
+        val workIds = seed?.split(',')?.mapNotNull { encoded ->
+            val parts = encoded.split(':', limit = 2)
+            if (parts.size == 2 && parts[1].isNotBlank()) parts[0] to parts[1] else null
+        } ?: run {
+            val url = "$BASE/ajax/user/$userId/profile/all".toHttpUrl().newBuilder()
+                .addQueryParameter("lang", "zh")
+                .build()
+            val root = fetch(url).asObject() ?: throw PixivApiException(200, "作者作品列表返回格式异常")
+            val body = root["body"].asObject() ?: JsonObject(emptyMap())
+            val illustIds = body["illusts"].asObject()?.keys.orEmpty().map { "illust" to it }
+            val mangaIds = body["manga"].asObject()?.keys.orEmpty().map { "manga" to it }
+            (illustIds + mangaIds).distinctBy { it.second }.sortedByDescending { it.second.toLongOrNull() ?: 0L }
+        }
+        val selected = workIds.filter { (type, _) -> category == "all" || type == category }
+        val total = selected.size
+        val lastPage = ((total + pageSize - 1) / pageSize).coerceAtLeast(1)
+        val pageIds = selected.drop((page - 1) * pageSize).take(pageSize)
+        val rawWorks = mutableMapOf<String, JsonObject>()
+        pageIds.groupBy { it.first }.forEach { (workCategory, entries) ->
+            if (entries.isEmpty()) return@forEach
+            val urlBuilder = "$BASE/ajax/user/$userId/profile/illusts".toHttpUrl().newBuilder()
+                .addQueryParameter("work_category", workCategory)
+                .addQueryParameter("is_first_page", if (page == 1) "1" else "0")
+                .addQueryParameter("lang", "zh")
+            entries.forEach { (_, id) -> urlBuilder.addQueryParameter("ids[]", id) }
+            val root = fetch(urlBuilder.build()).asObject() ?: return@forEach
+            root["body"].asObject()?.get("works").asObject()?.forEach { (id, value) ->
+                value.asObject()?.let { rawWorks[id] = it }
+            }
+        }
+        val items = pageIds.mapNotNull { (_, id) ->
+            val work = rawWorks[id] ?: return@mapNotNull null
+            val normalized = if (work["id"].str().isNotBlank()) work else buildJsonObject {
+                work.forEach { (key, value) -> put(key, value) }
+                put("id", id)
+            }
+            parseSearchItem(normalized, emptyMap())
+        }.filterNot { !r18 && it.isRestricted }
+        SearchResponse(
+            data = items,
+            meta = Meta(
+                currentPage = page,
+                lastPage = lastPage,
+                perPage = pageSize,
+                total = total,
+                seed = workIds.joinToString(",") { (type, id) -> "$type:$id" },
+            ),
+        )
+    }
+
+    /** 通过作品 ID 直接查找单个作品，支持粘贴作品 URL。 */
+    suspend fun illustByInput(input: String, r18: Boolean): SearchResponse = withContext(Dispatchers.IO) {
+        val id = extractNumericId(input, "artworks")
+            ?: throw PixivApiException(400, "请输入有效的 pixiv 作品 ID")
+        val item = illust(id).item
+        if (!r18 && item.isRestricted) SearchResponse()
+        else SearchResponse(
+            data = listOf(item),
+            meta = Meta(currentPage = 1, lastPage = 1, perPage = 1, total = 1, query = id),
         )
     }
 
@@ -462,6 +584,13 @@ object PixivApi {
         url = url.replace(Regex("_custom\\d+\\.([A-Za-z0-9]+)$"), "_master1200.$1")
         url = url.replace(Regex("_square\\d+\\.([A-Za-z0-9]+)$"), "_master1200.$1")
         return url
+    }
+
+    private fun extractNumericId(input: String, path: String): String? {
+        val value = input.trim()
+        if (value.matches(Regex("\\d+"))) return value
+        return Regex("(?:^|/)${Regex.escape(path)}/(\\d+)(?:[/?#].*)?$", RegexOption.IGNORE_CASE)
+            .find(value)?.groupValues?.getOrNull(1)
     }
 
     private fun epochToUtc(seconds: Long): String {

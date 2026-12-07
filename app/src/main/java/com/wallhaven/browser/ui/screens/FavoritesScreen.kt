@@ -4,8 +4,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -14,18 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -47,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,17 +51,22 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.wallhaven.browser.data.SOURCE_PIXIV
 import com.wallhaven.browser.data.SOURCE_WALLHAVEN
+import com.wallhaven.browser.data.TagStat
 import com.wallhaven.browser.data.Wallpaper
+import com.wallhaven.browser.ui.components.ChipRow
 import com.wallhaven.browser.ui.components.EmptyState
 import com.wallhaven.browser.ui.components.ErrorPanel
 import com.wallhaven.browser.ui.components.FeedGrid
 import com.wallhaven.browser.ui.components.GlassIconButton
+import com.wallhaven.browser.ui.components.GlassSegmented
+import com.wallhaven.browser.ui.components.ImmersiveTopBar
 import com.wallhaven.browser.ui.components.IosButton
 import com.wallhaven.browser.ui.components.LargeTitleHeader
 import com.wallhaven.browser.ui.components.LoadingState
@@ -145,119 +146,25 @@ fun FavoritesScreen(
         }
     }
 
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
-        LargeTitleHeader(
-            title = "收藏",
-            subtitle = when {
-                showCloud -> if (account.loggedIn) {
-                    val who = if (account.username.isBlank()) "账号" else "@${account.username}"
-                    val hidden = if (hiddenCloudCount > 0) " · 已隐藏 $hiddenCloudCount 张限制级" else ""
-                    "$who · ${visibleCloud.size} 张$hidden"
-                } else {
-                    "登录后可读取 wallhaven 账号里的收藏"
-                }
-                showPixiv -> if (pixivAccount.loggedIn) {
-                    val who = if (pixivAccount.userName.isBlank()) "pixiv 账号" else "@${pixivAccount.userName}"
-                    val hidden = if (hiddenPixivCount > 0) " · 已隐藏 $hiddenPixivCount 张限制级" else ""
-                    "$who · P 站收藏 ${pixivAccount.bookmarksTotal} 张$hidden"
-                } else {
-                    "登录后可读取 pixiv 账号的收藏"
-                }
-                else -> {
-                    val hidden = if (hiddenLocalCount > 0) " · 已隐藏 $hiddenLocalCount 张限制级" else ""
-                    "wallhaven $wallhavenCount · pixiv $pixivCount · 只保存在这台手机上$hidden"
-                }
-            },
-            actions = {
-                GlassIconButton(
-                    icon = if (library.hideRestricted) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                    contentDescription = if (library.hideRestricted) "显示限制级内容" else "隐藏限制级内容",
-                    onClick = { library.toggleHideRestricted() },
-                )
-                Spacer(Modifier.width(8.dp))
-                when {
-                    showCloud && account.loggedIn -> {
-                        GlassIconButton(
-                            icon = Icons.Filled.Refresh,
-                            contentDescription = "刷新云端收藏",
-                            onClick = { account.refreshCloud() },
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        GlassIconButton(
-                            icon = Icons.Filled.CloudUpload,
-                            contentDescription = "同步本地收藏到账号",
-                            onClick = { account.syncToCloud(library.favorites) },
-                        )
-                    }
-                    showPixiv && pixivAccount.loggedIn -> {
-                        GlassIconButton(
-                            icon = Icons.Filled.Refresh,
-                            contentDescription = "刷新 P 站收藏",
-                            onClick = { pixivAccount.refreshBookmarks() },
-                        )
-                    }
-                    !showCloud && !showPixiv && library.favorites.isNotEmpty() -> {
-                        GlassIconButton(
-                            icon = Icons.Filled.Delete,
-                            contentDescription = "清空收藏",
-                            onClick = { deleteStep = 1 },
-                        )
-                    }
-                }
-            },
-        )
+    var topBarHeight by remember { mutableStateOf(0.dp) }
+    var scrolled by remember { mutableStateOf(false) }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            PillChip(
-                text = "本地 ${library.favorites.size}",
-                selected = !showCloud && !showPixiv,
-                onClick = { tab = "local" },
-            )
-            PillChip(
-                text = if (account.loggedIn) "账号 ${account.cloudFavorites.size}" else "账号",
-                selected = showCloud,
-                onClick = { tab = "cloud" },
-            )
-            PillChip(
-                text = if (pixivAccount.loggedIn) "Pixiv ${pixivAccount.bookmarksTotal}" else "Pixiv",
-                selected = showPixiv,
-                onClick = { tab = "pixiv" },
-            )
+    // 云端 / P 站收藏的同步进度，放在标题条下面一行小字里
+    val headerNote = when {
+        showCloud && account.loggedIn -> when {
+            account.syncing -> "同步中 ${account.syncProgress}"
+            account.cloudProgress.isNotBlank() -> account.cloudProgress
+            account.syncResult != null -> account.syncResult.orEmpty()
+            account.cloudTruncated -> "云端收藏较多，只加载了前 300 张"
+            account.cloudSkipped > 0 -> "${account.cloudSkipped} 张读取失败（可能无权限或已删除）"
+            else -> ""
         }
+        showPixiv && pixivAccount.loggedIn && pixivAccount.bookmarksTotal > 0 ->
+            "已加载 ${pixivAccount.bookmarks.size} / ${pixivAccount.bookmarksTotal} 张 P 站收藏"
+        else -> ""
+    }
 
-        if (!showCloud && !showPixiv && pixivCount > 0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PillChip(
-                    text = "全部 ${library.favorites.size}",
-                    selected = sourceFilter == "all",
-                    onClick = { sourceFilter = "all" },
-                )
-                PillChip(
-                    text = "Wallhaven $wallhavenCount",
-                    selected = sourceFilter == SOURCE_WALLHAVEN,
-                    onClick = { sourceFilter = SOURCE_WALLHAVEN },
-                )
-                PillChip(
-                    text = "Pixiv $pixivCount",
-                    selected = sourceFilter == SOURCE_PIXIV,
-                    onClick = { sourceFilter = SOURCE_PIXIV },
-                )
-            }
-        }
-        Spacer(Modifier.height(4.dp))
-
+    Box(modifier = modifier.fillMaxSize()) {
         when {
             showCloud -> CloudFavoritesContent(
                 library = library,
@@ -265,7 +172,9 @@ fun FavoritesScreen(
                 items = visibleCloud,
                 onOpenLogin = onOpenLogin,
                 onOpenWallpaper = onOpenWallpaper,
-                modifier = Modifier.weight(1f),
+                topInset = topBarHeight + 6.dp,
+                onScrolledChange = { scrolled = it },
+                modifier = Modifier.fillMaxSize(),
             )
             showPixiv -> PixivBookmarksContent(
                 account = pixivAccount,
@@ -273,7 +182,9 @@ fun FavoritesScreen(
                 items = visiblePixivBookmarks,
                 onOpenPixivLogin = onOpenPixivLogin,
                 onOpenWallpaper = onOpenWallpaper,
-                modifier = Modifier.weight(1f),
+                topInset = topBarHeight + 6.dp,
+                onScrolledChange = { scrolled = it },
+                modifier = Modifier.fillMaxSize(),
             )
             else -> LocalFavoritesContent(
                 library = library,
@@ -288,8 +199,143 @@ fun FavoritesScreen(
                 onOpenWallpaper = onOpenWallpaper,
                 onOpenTag = onOpenTag,
                 onUnfavorite = { pendingUnfavorite = it },
-                modifier = Modifier.weight(1f),
+                topInset = topBarHeight + 6.dp,
+                onScrolledChange = { scrolled = it },
+                modifier = Modifier.fillMaxSize(),
             )
+        }
+
+        ImmersiveTopBar(
+            scrolled = scrolled,
+            onHeightChange = { topBarHeight = it },
+        ) {
+            LargeTitleHeader(
+                title = "收藏",
+                compact = scrolled,
+                subtitle = when {
+                    showCloud -> if (account.loggedIn) {
+                        val who = if (account.username.isBlank()) "账号" else "@${account.username}"
+                        val hidden = if (hiddenCloudCount > 0) " · 已隐藏 $hiddenCloudCount 张" else ""
+                        "$who · ${visibleCloud.size} 张$hidden"
+                    } else {
+                        "登录后可读取 wallhaven 账号里的收藏"
+                    }
+                    showPixiv -> if (pixivAccount.loggedIn) {
+                        val who = if (pixivAccount.userName.isBlank()) "pixiv 账号" else "@${pixivAccount.userName}"
+                        val hidden = if (hiddenPixivCount > 0) " · 已隐藏 $hiddenPixivCount 张" else ""
+                        "$who · P 站收藏$hidden"
+                    } else {
+                        "登录后可读取 pixiv 账号的收藏"
+                    }
+                    else -> {
+                        val hidden = if (hiddenLocalCount > 0) " · 已隐藏 $hiddenLocalCount 张" else ""
+                        "wallhaven $wallhavenCount · pixiv $pixivCount · 只在这台手机$hidden"
+                    }
+                },
+                actions = {
+                    GlassIconButton(
+                        icon = if (library.hideRestricted) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                        contentDescription = if (library.hideRestricted) "显示限制级内容" else "隐藏限制级内容",
+                        onClick = { library.toggleHideRestricted() },
+                        size = 38.dp,
+                    )
+                    when {
+                        showCloud && account.loggedIn -> {
+                            GlassIconButton(
+                                icon = Icons.Filled.Refresh,
+                                contentDescription = "刷新云端收藏",
+                                onClick = { account.refreshCloud() },
+                                size = 38.dp,
+                            )
+                            GlassIconButton(
+                                icon = Icons.Filled.CloudUpload,
+                                contentDescription = "同步本地收藏到账号",
+                                onClick = { account.syncToCloud(library.favorites) },
+                                size = 38.dp,
+                            )
+                        }
+                        showPixiv && pixivAccount.loggedIn -> {
+                            GlassIconButton(
+                                icon = Icons.Filled.Refresh,
+                                contentDescription = "刷新 P 站收藏",
+                                onClick = { pixivAccount.refreshBookmarks() },
+                                size = 38.dp,
+                            )
+                        }
+                        !showCloud && !showPixiv && library.favorites.isNotEmpty() -> {
+                            GlassIconButton(
+                                icon = Icons.Filled.Delete,
+                                contentDescription = "清空收藏",
+                                onClick = { deleteStep = 1 },
+                                size = 38.dp,
+                            )
+                        }
+                    }
+                },
+            )
+            Spacer(Modifier.height(8.dp))
+            GlassSegmented(
+                options = listOf(
+                    "本地 ${library.favorites.size}",
+                    if (account.loggedIn) "账号 ${account.cloudFavorites.size}" else "账号",
+                    if (pixivAccount.loggedIn) "Pixiv ${pixivAccount.bookmarksTotal}" else "Pixiv",
+                ),
+                selectedIndex = when {
+                    showCloud -> 1
+                    showPixiv -> 2
+                    else -> 0
+                },
+                onSelect = { index ->
+                    tab = when (index) {
+                        1 -> "cloud"
+                        2 -> "pixiv"
+                        else -> "local"
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                height = 34.dp,
+                fontSize = 12.sp,
+                solid = scrolled,
+            )
+            if (!showCloud && !showPixiv && pixivCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                ChipRow {
+                    PillChip(
+                        text = "全部 ${library.favorites.size}",
+                        selected = sourceFilter == "all",
+                        onClick = { sourceFilter = "all" },
+                        solid = scrolled,
+                    )
+                    PillChip(
+                        text = "Wallhaven $wallhavenCount",
+                        selected = sourceFilter == SOURCE_WALLHAVEN,
+                        onClick = { sourceFilter = SOURCE_WALLHAVEN },
+                        solid = scrolled,
+                    )
+                    PillChip(
+                        text = "Pixiv $pixivCount",
+                        selected = sourceFilter == SOURCE_PIXIV,
+                        onClick = { sourceFilter = SOURCE_PIXIV },
+                        solid = scrolled,
+                    )
+                }
+            }
+            if (headerNote.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = headerNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Pal.LabelTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 22.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
         }
     }
 
@@ -405,10 +451,15 @@ private fun PixivBookmarksContent(
     items: List<Wallpaper>,
     onOpenPixivLogin: () -> Unit,
     onOpenWallpaper: (Wallpaper) -> Unit,
+    topInset: Dp,
+    onScrolledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     if (!account.loggedIn) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier.fillMaxSize().padding(top = topInset),
+            contentAlignment = Alignment.Center,
+        ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState("登录 pixiv 账号后\n就能看到 P 站收藏，并在详情页把作品收藏到 pixiv")
                 Spacer(Modifier.height(18.dp))
@@ -420,49 +471,47 @@ private fun PixivBookmarksContent(
 
     val error = account.bookmarksError
     if (error != null && account.bookmarks.isEmpty() && !account.bookmarksLoading) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier.fillMaxSize().padding(top = topInset),
+            contentAlignment = Alignment.Center,
+        ) {
             ErrorPanel(message = error, onRetry = { account.refreshBookmarks() })
         }
         return
     }
     if (account.bookmarksLoading && account.bookmarks.isEmpty()) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+            modifier.fillMaxSize().padding(top = topInset),
+            contentAlignment = Alignment.Center,
+        ) {
             LoadingState()
         }
         return
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
-        if (account.bookmarksTotal > 0) {
-            Text(
-                text = "已加载 ${account.bookmarks.size} / ${account.bookmarksTotal} 张 P 站收藏",
-                style = MaterialTheme.typography.labelSmall,
-                color = Pal.LabelTertiary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-        }
-        FeedGrid(
-            items = items,
-            isLoading = if (account.bookmarks.isEmpty()) {
-                account.bookmarksLoading
-            } else {
-                account.bookmarksLoadingMore
-            },
-            error = if (account.bookmarks.isEmpty()) null else account.bookmarksError,
-            favoriteIds = library.favoriteIds,
-            onItemClick = { onOpenWallpaper(it) },
-            onToggleFavorite = { library.toggleFavorite(it) },
-            onRetry = { account.refreshBookmarks() },
-            onLoadMore = { account.loadMoreBookmarks() },
-            contentBottomPadding = tabBarContentPadding(),
-            modifier = Modifier.weight(1f),
-            emptyText = if (account.bookmarks.isNotEmpty() && items.isEmpty()) {
-                "当前设置隐藏了限制级内容\n点右上角的眼睛按钮就能显示"
-            } else {
-                "P 站收藏是空的\n在作品详情页点「⋯ → 收藏到 pixiv」"
-            },
-        )
-    }
+    FeedGrid(
+        items = items,
+        isLoading = if (account.bookmarks.isEmpty()) {
+            account.bookmarksLoading
+        } else {
+            account.bookmarksLoadingMore
+        },
+        error = if (account.bookmarks.isEmpty()) null else account.bookmarksError,
+        favoriteIds = library.favoriteIds,
+        onItemClick = { onOpenWallpaper(it) },
+        onToggleFavorite = { library.toggleFavorite(it) },
+        onRetry = { account.refreshBookmarks() },
+        onLoadMore = { account.loadMoreBookmarks() },
+        contentTopPadding = topInset,
+        contentBottomPadding = tabBarContentPadding(),
+        modifier = modifier.fillMaxSize(),
+        onScrolledChange = onScrolledChange,
+        emptyText = if (account.bookmarks.isNotEmpty() && items.isEmpty()) {
+            "当前设置隐藏了限制级内容\n点右上角的眼睛按钮就能显示"
+        } else {
+            "P 站收藏是空的\n在作品详情页点「⋯ → 收藏到 pixiv」"
+        },
+    )
 }
 
 @Composable
@@ -473,61 +522,58 @@ private fun LocalFavoritesContent(
     onOpenWallpaper: (Wallpaper) -> Unit,
     onOpenTag: (String) -> Unit,
     onUnfavorite: (Wallpaper) -> Unit,
+    topInset: Dp,
+    onScrolledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        if (library.favoriteTagStats.isNotEmpty()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 16.dp, top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "常用标签",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Pal.LabelSecondary,
+    val tagStats = library.favoriteTagStats
+    val tagHeader: (@Composable () -> Unit)? = if (tagStats.isNotEmpty()) {
+        {
+            FavoriteTagSection(stats = tagStats, onOpenTag = onOpenTag)
+        }
+    } else {
+        null
+    }
+    FeedGrid(
+        items = items,
+        isLoading = false,
+        error = null,
+        favoriteIds = library.favoriteIds,
+        onItemClick = { onOpenWallpaper(it) },
+        onToggleFavorite = { onUnfavorite(it) },
+        onRetry = {},
+        onLoadMore = {},
+        contentTopPadding = topInset,
+        contentBottomPadding = tabBarContentPadding(),
+        modifier = modifier.fillMaxSize(),
+        initialIndex = library.localScrollIndex,
+        initialOffset = library.localScrollOffset,
+        onScrollChanged = { index, offset -> library.rememberLocalScroll(index, offset) },
+        onScrolledChange = onScrolledChange,
+        header = tagHeader,
+        emptyText = emptyText,
+    )
+}
+
+/** 收藏页最上面那排「常用标签」，跟着卡片一起滚走。 */
+@Composable
+private fun FavoriteTagSection(stats: List<TagStat>, onOpenTag: (String) -> Unit) {
+    Column(modifier = Modifier.padding(bottom = 4.dp)) {
+        Text(
+            text = "常用标签",
+            style = MaterialTheme.typography.labelSmall,
+            color = Pal.LabelTertiary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        ChipRow(horizontalPadding = 0.dp) {
+            stats.forEach { stat ->
+                PillChip(
+                    text = "#${stat.name} · ${stat.count}",
+                    selected = false,
+                    onClick = { onOpenTag(stat.name) },
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = "${library.favoritesWithTags()}/${library.favorites.count { !it.isPixiv }} 张 wallhaven 收藏已识别 · 点击搜索",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Pal.LabelTertiary,
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                library.favoriteTagStats.forEach { stat ->
-                    PillChip(
-                        text = "#${stat.name} · ${stat.count}",
-                        selected = false,
-                        onClick = { onOpenTag(stat.name) },
-                    )
-                }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        FeedGrid(
-            items = items,
-            isLoading = false,
-            error = null,
-            favoriteIds = library.favoriteIds,
-            onItemClick = { onOpenWallpaper(it) },
-            onToggleFavorite = { onUnfavorite(it) },
-            onRetry = {},
-            onLoadMore = {},
-            contentBottomPadding = tabBarContentPadding(),
-            modifier = Modifier.weight(1f),
-            initialIndex = library.localScrollIndex,
-            initialOffset = library.localScrollOffset,
-            onScrollChanged = { index, offset -> library.rememberLocalScroll(index, offset) },
-            emptyText = emptyText,
-        )
     }
 }
 
@@ -538,66 +584,58 @@ private fun CloudFavoritesContent(
     items: List<Wallpaper>,
     onOpenLogin: () -> Unit,
     onOpenWallpaper: (Wallpaper) -> Unit,
+    topInset: Dp,
+    onScrolledChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize()) {
-        if (!account.loggedIn) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    EmptyState("登录 wallhaven 账号后\n就能读取账号里的收藏，并把本地收藏同步上去")
-                    Spacer(Modifier.height(18.dp))
-                    IosButton(text = "登录 wallhaven", onClick = onOpenLogin)
-                }
+    if (!account.loggedIn) {
+        Box(
+            modifier.fillMaxSize().padding(top = topInset),
+            contentAlignment = Alignment.Center,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState("登录 wallhaven 账号后\n就能读取账号里的收藏，并把本地收藏同步上去")
+                Spacer(Modifier.height(18.dp))
+                IosButton(text = "登录 wallhaven", onClick = onOpenLogin)
             }
-            return
         }
-
-        val status = when {
-            account.syncing -> "同步中 ${account.syncProgress}"
-            account.cloudProgress.isNotBlank() -> account.cloudProgress
-            account.syncResult != null -> account.syncResult.orEmpty()
-            account.cloudTruncated -> "云端收藏较多，只加载了前 300 张"
-            account.cloudSkipped > 0 -> "${account.cloudSkipped} 张读取失败（可能无权限或已删除）"
-            else -> ""
-        }
-        if (status.isNotBlank()) {
-            Text(
-                text = status,
-                style = MaterialTheme.typography.labelSmall,
-                color = Pal.LabelSecondary,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
-            )
-        }
-
-        val error = account.cloudError
-        if (error != null && account.cloudFavorites.isEmpty() && !account.cloudLoading) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ErrorPanel(message = error, onRetry = { account.refreshCloud() })
-            }
-        } else {
-            FeedGrid(
-                items = items,
-                isLoading = account.cloudLoading,
-                error = if (account.cloudFavorites.isEmpty()) null else error,
-                favoriteIds = emptySet(),
-                onItemClick = { onOpenWallpaper(it) },
-                onToggleFavorite = {},
-                onRetry = { account.refreshCloud() },
-                onLoadMore = {},
-                contentBottomPadding = tabBarContentPadding(),
-                modifier = Modifier.weight(1f),
-                showFavorite = false,
-                initialIndex = library.cloudScrollIndex,
-                initialOffset = library.cloudScrollOffset,
-                onScrollChanged = { index, offset -> library.rememberCloudScroll(index, offset) },
-                emptyText = if (account.cloudFavorites.isNotEmpty() && items.isEmpty()) {
-                    "当前设置隐藏了 Sketchy / NSFW 内容\n点右上角的眼睛按钮就能显示"
-                } else {
-                    "账号里还没有收藏"
-                },
-            )
-        }
+        return
     }
+
+    val error = account.cloudError
+    if (error != null && account.cloudFavorites.isEmpty() && !account.cloudLoading) {
+        Box(
+            modifier.fillMaxSize().padding(top = topInset),
+            contentAlignment = Alignment.Center,
+        ) {
+            ErrorPanel(message = error, onRetry = { account.refreshCloud() })
+        }
+        return
+    }
+
+    FeedGrid(
+        items = items,
+        isLoading = account.cloudLoading,
+        error = if (account.cloudFavorites.isEmpty()) null else error,
+        favoriteIds = emptySet(),
+        onItemClick = { onOpenWallpaper(it) },
+        onToggleFavorite = {},
+        onRetry = { account.refreshCloud() },
+        onLoadMore = {},
+        contentTopPadding = topInset,
+        contentBottomPadding = tabBarContentPadding(),
+        modifier = modifier.fillMaxSize(),
+        showFavorite = false,
+        initialIndex = library.cloudScrollIndex,
+        initialOffset = library.cloudScrollOffset,
+        onScrollChanged = { index, offset -> library.rememberCloudScroll(index, offset) },
+        onScrolledChange = onScrolledChange,
+        emptyText = if (account.cloudFavorites.isNotEmpty() && items.isEmpty()) {
+            "当前设置隐藏了 Sketchy / NSFW 内容\n点右上角的眼睛按钮就能显示"
+        } else {
+            "账号里还没有收藏"
+        },
+    )
 }
 
 @Composable
@@ -607,31 +645,32 @@ fun HistoryScreen(
     onOpenWallpaper: (Wallpaper) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize().statusBarsPadding()) {
-        LargeTitleHeader(
-            title = "浏览历史",
-            subtitle = "共 ${library.history.size} 条 · 最多保留 200 条",
-            onBack = onBack,
-            actions = {
-                if (library.history.isNotEmpty()) {
-                    GlassIconButton(
-                        icon = Icons.Filled.Delete,
-                        contentDescription = "清空历史",
-                        onClick = { library.clearHistory() },
-                    )
-                }
-            },
-        )
-        Spacer(Modifier.height(12.dp))
+    var topBarHeight by remember { mutableStateOf(0.dp) }
+    var scrolled by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+
+    Box(modifier = modifier.fillMaxSize()) {
         if (library.history.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = topBarHeight),
+                contentAlignment = Alignment.Center,
+            ) {
                 EmptyState("还没有浏览记录\n看过的壁纸会按时间出现在这里")
             }
         } else {
+            LaunchedEffect(listState) {
+                snapshotFlow {
+                    listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+                }.collect { (index, offset) -> scrolled = index > 0 || offset > 6 }
+            }
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(
                     start = 16.dp,
                     end = 16.dp,
+                    top = topBarHeight + 6.dp,
                     bottom = 24.dp + tabBarContentPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -640,6 +679,29 @@ fun HistoryScreen(
                     HistoryRow(wallpaper = wallpaper, onClick = { onOpenWallpaper(wallpaper) })
                 }
             }
+        }
+
+        ImmersiveTopBar(
+            scrolled = scrolled,
+            onHeightChange = { topBarHeight = it },
+        ) {
+            LargeTitleHeader(
+                title = "浏览历史",
+                compact = scrolled,
+                subtitle = "共 ${library.history.size} 条 · 最多保留 200 条",
+                onBack = onBack,
+                actions = {
+                    if (library.history.isNotEmpty()) {
+                        GlassIconButton(
+                            icon = Icons.Filled.Delete,
+                            contentDescription = "清空历史",
+                            onClick = { library.clearHistory() },
+                            size = 38.dp,
+                        )
+                    }
+                },
+            )
+            Spacer(Modifier.height(8.dp))
         }
     }
 }
