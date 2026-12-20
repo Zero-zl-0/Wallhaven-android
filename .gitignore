@@ -26,3 +26,12 @@ build-log.txt
 
 # 本机 Android/Gradle 杂项
 .android-user/
+
+# iOS 生成文件和签名资料
+ios/*.xcodeproj/
+ios/DerivedData/
+*.ipa
+*.p12
+*.mobileprovision
+*.xcresult/
+xcuserdata/
