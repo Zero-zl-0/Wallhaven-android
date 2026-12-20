@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import WebKit
 
@@ -39,8 +40,8 @@ final class API: ObservableObject {
     var hasPixiv: Bool { accounts[.pixiv] != nil }
     var revisions: [Source:Int] = [:]
 
-    init(store: WKWebsiteDataStore = .default(), configuration: URLSessionConfiguration = .ephemeral) {
-        self.store = store
+    init(store: WKWebsiteDataStore? = nil, configuration: URLSessionConfiguration = .ephemeral) {
+        self.store = store ?? .default()
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
@@ -64,7 +65,7 @@ final class API: ObservableObject {
 
     func request(_ source: Source, _ path: String, _ params: [String:String] = [:],
                  html: Bool = false, validating: Bool = false, csrf: String? = nil,
-                 referer: String? = nil, form: [String:String]? = nil) async throws -> Data {
+                 referer: String? = nil) async throws -> Data {
         let url = try Self.url(source, path, params)
         let revision = revisions[source, default: 0]
         var req = URLRequest(url: url)
@@ -75,11 +76,6 @@ final class API: ObservableObject {
         if let token = csrf {
             req.setValue(token, forHTTPHeaderField: "X-CSRF-TOKEN")
             req.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-        }
-        if let form {
-            req.httpMethod = "POST"
-            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-            req.httpBody = try Self.url(source, "/", form).query.map { Data($0.utf8) }
         }
         let webSession = (validating || accounts[source] != nil) && !path.hasPrefix("/api/v1/")
         if webSession {

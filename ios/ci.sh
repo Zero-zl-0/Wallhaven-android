@@ -11,7 +11,7 @@ fi
 run_xcode() {
     local log="build/$1.log"
     shift
-    if ! xcodebuild -project Wallhaven.xcodeproj -scheme Wallhaven -derivedDataPath build/DerivedData "$@" >"$log" 2>&1; then
+    if ! xcodebuild -project Wallhaven.xcodeproj -scheme Wallhaven -derivedDataPath build/DerivedData -destination-timeout 60 "$@" >"$log" 2>&1; then
         tail -100 "$log"
         grep -E 'error:|failed \(|Failing tests:|Test Case .* failed|Testing failed:|Assertion Failure|Unable to find a destination|Fatal error|Testing cancelled' "$log" | sort -u | head -30 | while IFS= read -r issue; do
             echo "::error::${issue:0:1000}"

@@ -29,7 +29,10 @@ struct Browser: View {
     private func query(_ size: CGSize) -> Query {
         let rank = pixivRanks.contains { $0.0 == pixivRank } ? pixivRank : "daily"
         var q = Query(source: source)
-        q.aspect = (Double(size.width / max(1, size.height)) * 100).rounded() / 100
+        // Use physical screen proportions, independent of keyboard and navigation bars.
+        let screen = UIScreen.main.nativeBounds.size
+        let portrait = min(screen.width, screen.height) / max(screen.width, screen.height)
+        q.aspect = size.width > size.height ? 1 / portrait : portrait
         if search {
             q.word = source == .wall ? wallWord : pixivWord
             if source == .wall { q.wall = filter }
@@ -92,6 +95,7 @@ struct Browser: View {
                 }
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: source, initial: true) { _, value in input = value == .wall ? wallWord : pixivWord }
         .onChange(of: library.jump, initial: true) { _, jump in

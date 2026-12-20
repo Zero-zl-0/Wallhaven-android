@@ -18,6 +18,18 @@ jobs:
           persist-credentials: false
       - name: Generate Xcode project
         run: bash ios/ci.sh project
+      - name: Type-check iOS sources
+        run: |
+          cd ios
+          sdk=$(xcrun --sdk iphoneos --show-sdk-path)
+          if ! xcrun swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -typecheck -swift-version 5 \
+              -Xfrontend -warn-long-expression-type-checking=1000 Wallhaven/*.swift > build/swift.log 2>&1; then
+            cat build/swift.log
+            grep -E 'swift:[0-9]+:[0-9]+: error:' build/swift.log | head -30 | while IFS= read -r issue; do
+              echo "::error::$issue"
+            done
+            exit 1
+          fi
       - name: Compile iPhone and iPad release
         run: bash ios/ci.sh device
       - name: Test on iPhone Simulator

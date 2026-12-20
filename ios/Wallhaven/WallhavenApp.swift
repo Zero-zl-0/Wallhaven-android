@@ -116,7 +116,7 @@ struct WorkGrid: View {
 
     private func card(_ work: Work) -> some View {
         let liked = library.liked(work)
-        let url = full && work.source == .pixiv && !work.picture.preview.isEmpty ? work.picture.preview : work.thumb
+        let url = full && !work.picture.preview.isEmpty ? work.picture.preview : work.thumb
         return Color(uiColor: .secondarySystemFill)
             .aspectRatio(ratio(work), contentMode: .fit)
             .overlay { RemoteImage(address: url, fill: !full) }
