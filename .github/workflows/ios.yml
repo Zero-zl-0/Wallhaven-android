@@ -32,10 +32,13 @@ jobs:
           fi
       - name: Compile iPhone and iPad release
         run: bash ios/ci.sh device
-      - name: Test on iPhone Simulator
-        run: bash ios/ci.sh test
       - name: Check and package IPA
         run: bash ios/ci.sh package
+      - name: Boot simulator and wait for SpringBoard
+        run: bash ios/ci.sh simulator
+        timeout-minutes: 8
+      - name: Test on iPhone Simulator
+        run: bash ios/ci.sh test
       - uses: actions/upload-artifact@v4
         with:
           name: iOS-unsigned
