@@ -10,8 +10,12 @@ struct Browser: View {
     @StateObject private var feed = Feed()
     @State private var wallRank = "toplist"
     @State private var pixivRank = "daily"
-    @State private var wallWord = "", pixivWord = "", input = ""
-    @State private var mode = "keyword", category = "all", order = "date_d"
+    @State private var wallWord = ""
+    @State private var pixivWord = ""
+    @State private var input = ""
+    @State private var mode = "keyword"
+    @State private var category = "all"
+    @State private var order = "date_d"
     @State private var filter = WallFilter()
     @State private var filtering = false
     @State private var scrolled = false
@@ -50,20 +54,22 @@ struct Browser: View {
         return q
     }
 
-    var body: some View {
-        GeometryReader { proxy in
-            let q = query(proxy.size)
-            ScrollViewReader { reader in
-                ScrollView {
-                    LazyVStack(spacing: 12) {
-                        Color.clear.frame(height: 1).id("start")
-                            .onAppear { scrolled = false }.onDisappear { scrolled = true }
-                        if search { searchHeader }
-                        else { rankHeader }
-                        FeedResults(feed: feed, prompt: q.word.isEmpty && search && source == .pixiv ? "输入标签或 ID 开始搜索" : "没有匹配的作品")
-                    }
-                }
-                .scrollDismissesKeyboard(.immediately)
+    private func results(_ q: Query) -> some View {
+        let emptyQuery = q.word.isEmpty && search && source == .pixiv
+        return ScrollView {
+            LazyVStack(spacing: 12) {
+                Color.clear.frame(height: 1).id("start")
+                    .onAppear { scrolled = false }.onDisappear { scrolled = true }
+                if search { searchHeader }
+                else { rankHeader }
+                FeedResults(feed: feed, prompt: emptyQuery ? "输入标签或 ID 开始搜索" : "没有匹配的作品")
+            }
+        }.scrollDismissesKeyboard(.immediately)
+    }
+
+    private func browser(_ q: Query) -> some View {
+        ScrollViewReader { reader in
+            results(q)
                 .overlay(alignment: .bottomTrailing) {
                     if scrolled {
                         Button("回到顶部", systemImage: "arrow.up") {
@@ -93,8 +99,11 @@ struct Browser: View {
                         }
                     }
                 }
-            }
         }
+    }
+
+    var body: some View {
+        GeometryReader { proxy in browser(query(proxy.size)) }
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: source, initial: true) { _, value in input = value == .wall ? wallWord : pixivWord }

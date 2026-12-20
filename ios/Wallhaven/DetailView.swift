@@ -43,7 +43,10 @@ struct DetailView: View {
     @State private var item: Work?
     @State private var pages = [Picture]()
     @State private var current: Int? = 0
-    @State private var hidden = false, original = false, expanded = false, bookmark = false
+    @State private var hidden = false
+    @State private var original = false
+    @State private var expanded = false
+    @State private var bookmark = false
     @State private var failure = ""
     @State private var retry = 0
     @State private var reset = 0
