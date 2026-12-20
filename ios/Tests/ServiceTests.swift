@@ -96,15 +96,37 @@ final class ServiceTests: XCTestCase {
         let api = makeAPI()
         let library = Library()
         let downloads = Downloads()
-        let screens = [AnyView(Browser(search: false)), AnyView(Browser(search: true)), AnyView(FavoritesView()),
-                       AnyView(SettingsView()), AnyView(DownloadsView()), AnyView(HistoryView()),
-                       AnyView(FilterView(draft: WallFilter(), allowed: false, apply: { _ in }))]
-        for screen in screens {
+        let screens: [(String,AnyView)] = [
+            ("榜单", AnyView(Browser(search: false))), ("搜索", AnyView(Browser(search: true))),
+            ("收藏", AnyView(FavoritesView())), ("设置", AnyView(SettingsView())),
+            ("下载", AnyView(DownloadsView())), ("历史", AnyView(HistoryView())),
+            ("筛选", AnyView(FilterView(draft: WallFilter(), allowed: false, apply: { _ in })))
+        ]
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil }
+        for (title, screen) in screens {
             let host = UIHostingController(rootView: NavigationStack { screen }
                 .environmentObject(api).environmentObject(library).environmentObject(downloads))
-            host.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-            host.view.layoutIfNeeded()
-            XCTAssertGreaterThan(host.view.subviews.count, 0)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            try await Task.sleep(for: .milliseconds(350))
+            window.layoutIfNeeded()
+            // SwiftUI can draw directly into the hosting layer without any UIKit subviews.
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let renderer = UIGraphicsImageRenderer(bounds: window.bounds, format: format)
+            let image = renderer.image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let data = try XCTUnwrap(image.cgImage?.dataProvider?.data)
+            let pixels = try XCTUnwrap(CFDataGetBytePtr(data))
+            let first = pixels[0]
+            var different = 0
+            for i in stride(from: 0, to: CFDataGetLength(data), by: 4) {
+                if abs(Int(pixels[i]) - Int(first)) > 16 { different += 1 }
+            }
+            XCTAssertGreaterThan(different, 50, "\(title) 页面为空白")
         }
     }
 }
