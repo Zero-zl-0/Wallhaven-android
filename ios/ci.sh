@@ -24,15 +24,25 @@ if [[ $stage == device || $stage == all ]]; then
     run_xcode device -configuration Release -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 fi
 if [[ $stage == test || $stage == all ]]; then
-    device=$(xcodebuild -project Wallhaven.xcodeproj -scheme Wallhaven -showdestinations | python3 -c '
-import re,sys
-devices = [re.search(r"id:\s*([a-fA-F0-9-]{36})", line) for line in sys.stdin
-           if "iOS Simulator" in line and "iPhone" in line and "error:" not in line]
-print(next(m.group(1) for m in devices if m))
-')
+    sdk_version=$(xcrun --sdk iphonesimulator --show-sdk-version)
+    device=$(xcrun simctl list devices available -j | python3 -c '
+import json,sys
+devices = json.load(sys.stdin)["devices"]
+sdk = sys.argv[1].replace(".", "-")
+ios = [key for key in devices if ".iOS-" in key]
+ios.sort(key=lambda key: (key.endswith("iOS-"+sdk), key), reverse=True)
+print(next((dev["udid"] for runtime in ios for dev in devices[runtime] if dev["name"].startswith("iPhone")), ""))
+' "$sdk_version")
+    if [[ -z "$device" ]]; then
+        echo "::error::No iPhone simulator available for SDK $sdk_version"
+        exit 1
+    fi
     xcrun simctl boot "$device" || true
-    run_xcode tests -configuration Debug -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test
-    grep -E "Executed [1-9][0-9]* tests?, with 0 failures" build/tests.log
+    run_xcode tests -configuration Debug -sdk iphonesimulator -destination "platform=iOS Simulator,id=$device" -parallel-testing-enabled NO test
+    if ! grep -E "Executed [1-9][0-9]* tests?, with 0 failures" build/tests.log; then
+        echo "::error::No passing XCTest suite reported"
+        exit 1
+    fi
 fi
 if [[ $stage != package && $stage != all ]]; then exit 0; fi
 app=build/DerivedData/Build/Products/Release-iphoneos/Wallhaven.app
