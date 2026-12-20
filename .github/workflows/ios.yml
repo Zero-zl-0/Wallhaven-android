@@ -16,8 +16,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build for iPhone and test on simulator
-        run: bash ios/ci.sh
+      - name: Generate Xcode project
+        run: bash ios/ci.sh project
+      - name: Compile iPhone and iPad release
+        run: bash ios/ci.sh device
+      - name: Test on iPhone Simulator
+        run: bash ios/ci.sh test
+      - name: Check and package IPA
+        run: bash ios/ci.sh package
       - uses: actions/upload-artifact@v4
         with:
           name: iOS-unsigned

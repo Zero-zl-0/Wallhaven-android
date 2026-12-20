@@ -1,4 +1,8 @@
-# Wallhaven & Pixiv 图片浏览器（安卓第三方 App）
+# Wallhaven & Pixiv 图片浏览器
+
+**iPhone / iPad** · [安装与使用](ios/README.md) · [下载 iOS 版](https://github.com/Zero-zl-0/Wallhaven-android/releases/tag/ios-v2.3.0)
+
+iOS 17 及以上使用 `ios-v` 开头的版本，下载未签名 IPA 后需自行签名安装。下文截图、APK 安装与 Gradle 构建说明适用于安卓端。
 
 一个给自己用的双图源浏览客户端：**wallhaven 壁纸** + **pixiv 插画**，看榜单、搜索筛选、看大图、下载、本地收藏，登录后还能看 R-18、关注画师新作、读写 P 站收藏。界面按 iOS 26/27 的“液态玻璃”风格重做，标题和按钮透明、图片卡片从下面滚过去；深浅色可在设置里手动选**浅色 / 深色 / 跟随系统**。代码全在 `D:\projects\wallhavenTools` 里。
 
