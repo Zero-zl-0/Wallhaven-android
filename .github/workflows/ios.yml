@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: macos-15
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
@@ -39,6 +41,19 @@ jobs:
         timeout-minutes: 8
       - name: Test on iPhone Simulator
         run: bash ios/ci.sh test
+      - name: Diagnose test host crashes
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import json,pathlib
+          root = pathlib.Path.home() / "Library/Logs/DiagnosticReports"
+          for report in sorted(root.glob("Wallhaven*.ips"))[-2:]:
+              obj = json.loads(report.read_text().split("\n",1)[1])
+              print("::error::", str(obj.get("termination"))[:500], str(obj.get("asi"))[:500])
+              for thread in obj.get("threads", []):
+                  if thread.get("triggered"):
+                      print("::error::", " > ".join(frame.get("symbol","?") for frame in thread["frames"][:20])[:1600])
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: iOS-unsigned

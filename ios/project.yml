@@ -18,6 +18,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zerozl.wallhaven.browser
+        ENABLE_DEBUG_DYLIB: NO
         INFOPLIST_KEY_CFBundleDisplayName: Wallhaven & Pixiv
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

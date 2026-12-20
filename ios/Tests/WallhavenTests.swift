@@ -28,7 +28,7 @@ final class WallhavenTests: XCTestCase {
         XCTAssertEqual(copy.favorites.count, 2)
     }
 
-    @MainActor func testFilters() throws {
+    @MainActor func testFilters() async throws {
         var filter = WallFilter()
         filter.ratings = ["NSFW"]
         filter.tags = ["blue"]
