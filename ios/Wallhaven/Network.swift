@@ -50,7 +50,7 @@ final class API: ObservableObject {
     }
 
     static func url(_ source: Source, _ path: String, _ parameters: [String:String]) throws -> URL {
-        guard var parts = URLComponents(string: path, relativeTo: source.home)?.url?.absoluteURL,
+        guard var parts = URL(string: path, relativeTo: source.home)?.absoluteURL,
               parts.host == source.host, parts.scheme == "https", parts.port == nil, parts.user == nil, parts.password == nil
         else { throw AppError("无效的请求地址") }
         if !parameters.isEmpty {
